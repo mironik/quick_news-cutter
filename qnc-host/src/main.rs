@@ -10,7 +10,7 @@ use axum::{
     Json, Router,
 };
 use tower_http::services::ServeDir;
-use tracing::info;
+use tracing::{info, warn};
 
 mod app_html;
 mod app_state;
@@ -21,6 +21,7 @@ mod db_first;
 mod design;
 mod design_db;
 mod filmstrip;
+mod frame_time;
 mod ingest;
 mod media;
 mod media_pool;
@@ -58,6 +59,21 @@ async fn main() {
         ingest_thumbs.clone(),
         filmstrip.clone(),
     ));
+    match ingest_import.enqueue_recoverable_projects() {
+        Ok(count) if count > 0 => info!("ingest import recovery queued projects={count}"),
+        Ok(_) => {}
+        Err(e) => warn!("ingest import recovery scan failed: {e}"),
+    }
+    match ingest_thumbs.enqueue_recoverable_projects() {
+        Ok(count) if count > 0 => info!("ingest thumb recovery queued projects={count}"),
+        Ok(_) => {}
+        Err(e) => warn!("ingest thumb recovery scan failed: {e}"),
+    }
+    match filmstrip.enqueue_recoverable_projects(10) {
+        Ok(count) if count > 0 => info!("filmstrip recovery queued clips={count}"),
+        Ok(_) => {}
+        Err(e) => warn!("filmstrip recovery scan failed: {e}"),
+    }
     ingest_thumbs.clone().spawn();
     filmstrip.clone().spawn();
     ingest_import.clone().spawn();

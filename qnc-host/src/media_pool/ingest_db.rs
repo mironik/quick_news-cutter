@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
-use crate::ingest::db::{ingest_asset_meta, IngestAssetMetaInput};
+use crate::ingest::db::{ingest_asset_meta, open_ingest, IngestAssetMetaInput};
 use crate::project::db::{open_project, ProjectPaths};
 
 const VIDEO_EXT: &[&str] = &["mp4", "mov", "m4v", "mxf", "mts", "mkv", "avi", "webm"];
@@ -34,7 +34,7 @@ pub fn read_imported_clips(paths: &ProjectPaths, project_id: &str) -> Result<Vec
         .prepare(
             "SELECT clip_id, name, duration_sec, import_status, status,
                     project_proxy_path, proxy_path, thumb_path, source_path, original_path,
-                    card_thumb_path, file_extension, read_from_card, card_locked, poster_source
+                    card_thumb_path, file_extension, read_from_card, card_locked, poster_source, fps
              FROM ingest_assets
              WHERE import_status = 'imported'
              ORDER BY clip_id",
@@ -53,6 +53,7 @@ pub fn read_imported_clips(paths: &ProjectPaths, project_id: &str) -> Result<Vec
             let read_from_card = row.get::<_, i64>(12).unwrap_or(0) != 0;
             let card_locked = row.get::<_, i64>(13).unwrap_or(0) != 0;
             let poster_source = row.get::<_, String>(14).unwrap_or_default();
+            let fps = row.get::<_, f64>(15).unwrap_or(0.0);
             let meta = ingest_asset_meta(&IngestAssetMetaInput {
                 source_path: source_path.clone(),
                 original_path: original_path.clone(),
@@ -74,6 +75,7 @@ pub fn read_imported_clips(paths: &ProjectPaths, project_id: &str) -> Result<Vec
                 "clip_id": clip_id,
                 "name": row.get::<_, String>(1)?,
                 "duration_sec": row.get::<_, f64>(2)?,
+                "fps": fps,
                 "import_status": row.get::<_, String>(3)?,
                 "proxy_status": row.get::<_, String>(4)?,
                 "metadata": meta,
@@ -114,11 +116,77 @@ pub fn proxy_path_for_clip(
     project_id: &str,
     clip_id: &str,
 ) -> Option<PathBuf> {
-    let clips = read_imported_clips(paths, project_id).ok()?;
-    clips
-        .iter()
-        .find(|c| c.get("clip_id").and_then(|v| v.as_str()) == Some(clip_id))
-        .and_then(|c| c.get("proxy_path").and_then(|v| v.as_str()))
-        .map(PathBuf::from)
-        .filter(|p| p.is_file() && is_video(p))
+    let find = || {
+        read_imported_clips(paths, project_id)
+            .ok()?
+            .iter()
+            .find(|c| c.get("clip_id").and_then(|v| v.as_str()) == Some(clip_id))
+            .and_then(|c| c.get("proxy_path").and_then(|v| v.as_str()))
+            .map(PathBuf::from)
+            .filter(|p| p.is_file() && is_video(p))
+    };
+    find().or_else(|| {
+        repair_proxy_asset_index(paths, project_id, clip_id).ok()?;
+        find()
+    })
+}
+
+fn repair_proxy_asset_index(
+    paths: &ProjectPaths,
+    project_id: &str,
+    clip_id: &str,
+) -> Result<(), String> {
+    let proxy_dir = paths.project_dir(project_id).join("proxy");
+    let media = std::fs::read_dir(&proxy_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.is_file()
+                && is_video(path)
+                && path
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .map(|stem| stem.eq_ignore_ascii_case(clip_id))
+                    .unwrap_or(false)
+        })
+        .ok_or_else(|| format!("proxy nije pronađen za '{clip_id}'"))?;
+    let conn = open_ingest(paths, project_id).map_err(|e| e.to_string())?;
+    let (duration_sec, fps) = conn
+        .query_row(
+            "SELECT COALESCE(MAX(out_seconds), 0), COALESCE(MAX(fps), 0)
+             FROM virtual_shots WHERE clip_id = ?1",
+            params![clip_id],
+            |row| Ok((row.get::<_, f64>(0)?, row.get::<_, f64>(1)?)),
+        )
+        .unwrap_or((0.0, 0.0));
+    let path = media.to_string_lossy().to_string();
+    let name = media
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or(clip_id);
+    let extension = media
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    conn.execute(
+        "INSERT INTO ingest_assets
+            (source_id, clip_id, name, media_id, duration_sec, fps, status, import_status,
+             selected, proxy_path, project_proxy_path, file_extension)
+         VALUES ('project_proxy_repair', ?1, ?2, ?1, ?3, ?4, 'active', 'imported',
+                 0, ?5, ?5, ?6)
+         ON CONFLICT(source_id, clip_id) DO UPDATE SET
+             name = excluded.name,
+             duration_sec = excluded.duration_sec,
+             fps = excluded.fps,
+             status = 'active',
+             import_status = 'imported',
+             proxy_path = excluded.proxy_path,
+             project_proxy_path = excluded.project_proxy_path,
+             file_extension = excluded.file_extension",
+        params![clip_id, name, duration_sec, fps, path, extension],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }

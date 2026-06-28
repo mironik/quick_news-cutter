@@ -311,7 +311,16 @@ pub fn extract_poster_jpeg_at_seek(
         .arg(source)
         .args(["-vf"])
         .arg(&vf)
-        .args(["-frames:v", "1", "-q:v", "3"])
+        .args([
+            "-frames:v",
+            "1",
+            "-q:v",
+            "3",
+            "-pix_fmt",
+            "yuvj420p",
+            "-strict",
+            "unofficial",
+        ])
         .arg(dest)
         .output()
         .map_err(|e| format!("ffmpeg pokretanje: {e}"))?;

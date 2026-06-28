@@ -16,6 +16,18 @@
   background: #1c1c1c;
 }
 
+#panel-storyboard .story-virtual-timeline-col {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 8px 10px 10px;
+  border-top: 1px solid #3a3a3a;
+  background: #111;
+}
+
+#panel-storyboard .story-virtual-timeline-col:empty {
+  display: none;
+}
+
 #panel-storyboard .story-workspace {
   flex: 1 1 0;
   min-height: 0;
@@ -36,6 +48,25 @@
   min-width: 0;
   overflow: hidden;
   background: #1a1a1a;
+}
+
+#panel-storyboard .story-timeline-col {
+  grid-column: 3;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  box-sizing: border-box;
+  background: #141414;
+}
+
+#panel-storyboard .story-sdk-panel {
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 #panel-storyboard .story-divider {
@@ -66,13 +97,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-#panel-storyboard .story-virtual-timeline {
-  flex: 0 0 auto;
-  padding: 8px 10px 10px;
-  border-top: 1px solid #333;
-  background: #181818;
 }
 
 .story-video-strip {

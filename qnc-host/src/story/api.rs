@@ -9,9 +9,9 @@ use serde_json::Value;
 use crate::app_state::AppState;
 
 use super::db::{
-    create_cover, create_marker, create_part, delete_cover, delete_marker, delete_part, load_state,
-    move_marker, reorder_part, select_cover, select_marker_slot, select_part, update_cover,
-    update_part,
+    commit_story, create_cover, create_marker, create_part, delete_cover, delete_marker,
+    delete_part, load_state, move_marker, reorder_part, select_cover, select_marker_slot,
+    select_part, select_shot, set_part_mark_in, set_part_mark_out, update_cover, update_part,
 };
 
 #[derive(serde::Deserialize)]
@@ -26,6 +26,7 @@ struct CreatePartBody {
     project_id: String,
     #[serde(default)]
     kind: String,
+    virtual_shot_id: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -34,6 +35,14 @@ struct PartIdBody {
     project_id: String,
     #[serde(default)]
     part_id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct ShotIdBody {
+    #[serde(default)]
+    project_id: String,
+    #[serde(default)]
+    virtual_shot_id: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -55,6 +64,15 @@ struct ReorderPartBody {
     part_id: String,
     #[serde(default)]
     direction: String,
+}
+
+#[derive(serde::Deserialize)]
+struct PartMarkBody {
+    #[serde(default)]
+    project_id: String,
+    #[serde(default)]
+    part_id: String,
+    local_sec: Option<f64>,
 }
 
 #[derive(serde::Deserialize)]
@@ -129,6 +147,12 @@ struct UpdateCoverBody {
     virtual_shot_id: Option<String>,
 }
 
+#[derive(serde::Deserialize)]
+struct CommitBody {
+    #[serde(default)]
+    project_id: String,
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/story/state", get(api_state))
@@ -137,6 +161,9 @@ pub fn router() -> Router<AppState> {
         .route("/api/story/part/delete", post(api_part_delete))
         .route("/api/story/part/reorder", post(api_part_reorder))
         .route("/api/story/part/select", post(api_part_select))
+        .route("/api/story/part/mark_in", post(api_part_mark_in))
+        .route("/api/story/part/mark_out", post(api_part_mark_out))
+        .route("/api/story/shot/select", post(api_shot_select))
         .route("/api/story/marker/create", post(api_marker_create))
         .route("/api/story/marker/delete", post(api_marker_delete))
         .route("/api/story/marker/move", post(api_marker_move))
@@ -148,6 +175,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/story/cover/update", post(api_cover_update))
         .route("/api/story/cover/delete", post(api_cover_delete))
         .route("/api/story/cover/select", post(api_cover_select))
+        .route("/api/story/commit", post(api_commit))
 }
 
 async fn api_state(
@@ -164,7 +192,13 @@ async fn api_part_create(
     Json(body): Json<CreatePartBody>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let pid = resolve_project_id(&app, &body.project_id)?;
-    let state = create_part(&app.project.paths, &pid, &body.kind).map_err(map_bad_request)?;
+    let state = create_part(
+        &app.project.paths,
+        &pid,
+        &body.kind,
+        body.virtual_shot_id.as_deref(),
+    )
+    .map_err(map_bad_request)?;
     Ok(Json(state))
 }
 
@@ -206,6 +240,38 @@ async fn api_part_select(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let pid = resolve_project_id(&app, &body.project_id)?;
     let state = select_part(&app.project.paths, &pid, &body.part_id).map_err(map_bad_request)?;
+    Ok(Json(state))
+}
+
+async fn api_part_mark_in(
+    State(app): State<AppState>,
+    Json(body): Json<PartMarkBody>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &body.project_id)?;
+    let local_sec = body.local_sec.unwrap_or(0.0);
+    let state = set_part_mark_in(&app.project.paths, &pid, &body.part_id, local_sec)
+        .map_err(map_bad_request)?;
+    Ok(Json(state))
+}
+
+async fn api_part_mark_out(
+    State(app): State<AppState>,
+    Json(body): Json<PartMarkBody>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &body.project_id)?;
+    let local_sec = body.local_sec.unwrap_or(0.0);
+    let state = set_part_mark_out(&app.project.paths, &pid, &body.part_id, local_sec)
+        .map_err(map_bad_request)?;
+    Ok(Json(state))
+}
+
+async fn api_shot_select(
+    State(app): State<AppState>,
+    Json(body): Json<ShotIdBody>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &body.project_id)?;
+    let state =
+        select_shot(&app.project.paths, &pid, &body.virtual_shot_id).map_err(map_bad_request)?;
     Ok(Json(state))
 }
 
@@ -316,6 +382,15 @@ async fn api_cover_select(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let pid = resolve_project_id(&app, &body.project_id)?;
     let state = select_cover(&app.project.paths, &pid, &body.cover_id).map_err(map_bad_request)?;
+    Ok(Json(state))
+}
+
+async fn api_commit(
+    State(app): State<AppState>,
+    Json(body): Json<CommitBody>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &body.project_id)?;
+    let state = commit_story(&app.project.paths, &pid).map_err(map_bad_request)?;
     Ok(Json(state))
 }
 

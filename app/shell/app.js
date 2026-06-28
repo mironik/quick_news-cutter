@@ -346,6 +346,15 @@
     pluginLoader.sessions.set(tabId, session);
     await loadPanel(plugin, session);
     await loadCss(assetUrl(plugin, plugin.entry_css), 'qnc-plugin-css-' + plugin.plugin_id, session);
+    const moduleJs = Array.isArray(plugin.module_js) ? plugin.module_js : [];
+    for (const modulePath of moduleJs) {
+      const slug = assetPathSlug(modulePath);
+      await loadScript(
+        assetUrl(plugin, modulePath),
+        'qnc-plugin-mod-' + plugin.plugin_id + (slug ? '--' + slug : ''),
+        session
+      );
+    }
     if (plugin.entry_js) {
       await loadScript(assetUrl(plugin, plugin.entry_js), 'qnc-plugin-js-' + plugin.plugin_id, session);
     }

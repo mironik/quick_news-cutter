@@ -64,8 +64,12 @@ foreach ($rel in $orchestrators) {
             Fail "${rel}: $($rule.Label)"
         }
     }
+    if ($text -match "document\.addEventListener\(['""]keydown['""]") {
+        Fail "${rel}: production plugin must use QNC.keyboardShortcuts.bind for global shortcuts"
+    }
 }
 Write-Host "OK    production orchestrators (no workflow object stores)"
+Write-Host "OK    production orchestrators (shortcuts use shell service)"
 
 $projectJs = Join-Path $Root "plugins\project\static\qnc-project.js"
 $projRaw = Get-Content $projectJs -Raw
@@ -80,6 +84,67 @@ if ($mp -match 'function\s+transcriptStatus\s*\([^)]*\)\s*\{[^}]*transcribingCli
     Fail "media_pool transcriptStatus uses transcribingClips for display status"
 }
 Write-Host "OK    media_pool transcriptStatus uses snapshot only"
+
+$directPluginCouplingFiles = @(
+    "plugins\ingest\static\qnc-ingest.js",
+    "plugins\media_pool\static\qnc-media-pool.js",
+    "plugins\media_pool\plugin.json"
+)
+foreach ($rel in $directPluginCouplingFiles) {
+    $path = Join-Path $Root $rel
+    if (-not (Test-Path $path)) { Fail "missing direct-coupling check target: $rel" }
+    $text = Get-Content $path -Raw
+    if ($text -match 'ingest:import-queued') {
+        Fail "${rel}: direct ingest -> media_pool shell event coupling"
+    }
+}
+Write-Host "OK    no direct ingest -> media_pool event coupling"
+
+$ingestRustFiles = Get-ChildItem -Path (Join-Path $Root "qnc-host\src\ingest") -Recurse -File -Filter "*.rs"
+foreach ($file in $ingestRustFiles) {
+    $text = Get-Content $file.FullName -Raw
+    if ($text -match 'crate::media_pool|sync_pool_from_ingest_db') {
+        $rel = Resolve-Path -Path $file.FullName -Relative
+        Fail "${rel}: direct ingest -> media_pool Rust coupling"
+    }
+}
+Write-Host "OK    no direct ingest -> media_pool Rust coupling"
+
+$mediaPoolDb = Join-Path $Root "qnc-host\src\media_pool\db.rs"
+$mediaPoolDbRaw = Get-Content $mediaPoolDb -Raw
+if ($mediaPoolDbRaw -match '\bdata_json\s*=\s*json!' -or $mediaPoolDbRaw -match 'params!\[[^\]]*\bdata_json\b') {
+    Fail "media_pool virtual_shots writes business state into data_json"
+}
+if ($mediaPoolDbRaw -match '"cover_path":\s*data\.get|"in_tc":\s*data\.get|"out_tc":\s*data\.get') {
+    Fail "media_pool list_virtual_shots reads workflow fields from data_json"
+}
+$mediaPoolVirtualShots = Join-Path $Root "qnc-host\src\media_pool\virtual_shots.rs"
+$mediaPoolVirtualShotsRaw = Get-Content $mediaPoolVirtualShots -Raw
+if ($mediaPoolVirtualShotsRaw -match 'data_json') {
+    Fail "media_pool virtual_shots runtime uses data_json"
+}
+Write-Host "OK    media_pool virtual shots typed fields"
+
+$mediaPoolWorkflow = Join-Path $Root "qnc-host\src\media_pool\workflow.rs"
+$mediaPoolWorkflowRaw = Get-Content $mediaPoolWorkflow -Raw
+if ($mediaPoolWorkflowRaw -match 'state_json') {
+    Fail "media_pool workflow runtime uses state_json"
+}
+Write-Host "OK    media_pool workflow typed fields"
+
+$storyJs = Join-Path $Root "plugins\story\static\qnc-story.js"
+$storyRaw = Get-Content $storyJs -Raw
+if ($storyRaw -match 'virtual_shots\s*:\s*\[\]') {
+    Fail "story orchestrator uses placeholder virtual_shots: []"
+}
+if ($storyRaw -match 'ctx\.store|store\.get|store\.reload') {
+    Fail "story orchestrator must read story state directly from Rust/SQLite API, not SDK store cache"
+}
+if ($storyRaw -match 'commit API u sljedećoj fazi') {
+    Fail "story orchestrator uses placeholder commit"
+}
+Write-Host "OK    story state read through Rust/SQLite API"
+Write-Host "OK    story commit uses backend action"
 
 $registry = Join-Path $Root "app\components\registry.json"
 if (Test-Path $registry) {

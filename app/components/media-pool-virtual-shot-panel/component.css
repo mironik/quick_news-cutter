@@ -31,6 +31,13 @@
 .qnc-media-virtual-shot-panel .pool-vshot-item.pool-vshot-active { border-color: #e6e6e6; }
 .qnc-media-virtual-shot-panel .pool-vshot-item.pool-vshot-active.pool-vshot-manual { border-left-color: #d8d8d8; }
 .qnc-media-virtual-shot-panel .pool-vshot-item.pool-vshot-active.pool-vshot-ai { border-left-color: #a8bcff; }
+.qnc-media-virtual-shot-panel .pool-vshot-item.pool-vshot-duration-under_3 { box-shadow: inset 4px 0 0 #f48771; }
+.qnc-media-virtual-shot-panel .pool-vshot-item.pool-vshot-duration-under_5 { box-shadow: inset 4px 0 0 #dcdcaa; }
+.qnc-media-virtual-shot-panel .pool-vshot-item.pool-vshot-duration-under_7 { box-shadow: inset 4px 0 0 #4ec9b0; }
+.qnc-media-virtual-shot-panel .pool-vshot-item.pool-vshot-duration-over_7 { box-shadow: inset 4px 0 0 #7c9cff; }
+.qnc-media-virtual-shot-panel .pool-vshot-item.pool-vshot-current-clip {
+  background: #1b1b1b;
+}
 .qnc-media-virtual-shot-panel .pool-vshot-thumb {
   appearance: none;
   border: 1px solid #303030;
@@ -50,6 +57,17 @@
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
   color: #e8e8e8;
+}
+.qnc-media-virtual-shot-panel .pool-vshot-dur small {
+  display: block;
+  margin-top: 2px;
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #888;
+  font-size: 0.64rem;
+  font-family: system-ui, sans-serif;
 }
 .qnc-media-virtual-shot-panel .pool-vshot-dur-frames {
   color: #888;

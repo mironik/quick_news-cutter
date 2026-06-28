@@ -262,9 +262,16 @@
 
   let activeEditor = 'theme';
   const loadedLabScripts = new Set();
-  let activeComponentId = 'story-segment';
+  let activeComponentId = 'main-timeline';
 
   const COMPONENT_LABS = [
+    {
+      id: 'main-timeline',
+      label: 'Main timeline',
+      script: '/plugins/design-tools/static/main-timeline-design.js?v=57',
+      scriptId: 'qnc-design-main-timeline-js',
+      global: 'QNCDesignMainTimeline',
+    },
     {
       id: 'story-segment',
       label: 'Story segment',

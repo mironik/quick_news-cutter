@@ -6,9 +6,12 @@ use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
 
-use crate::project::db::ProjectPaths;
+use crate::ingest::db::open_ingest;
+use crate::project::db::{open_global, ProjectPaths};
+use crate::project::list_project_ids;
 
 use super::build::build_for_clip;
+use super::store::{get_filmstrip, list_frames_for_clip};
 
 #[derive(Clone)]
 struct FilmstripJob {
@@ -86,6 +89,50 @@ impl FilmstripWorker {
             });
     }
 
+    pub fn enqueue_recoverable_projects(&self, frames: u32) -> Result<usize, String> {
+        let global = open_global(&self.paths).map_err(|e| e.to_string())?;
+        let mut queued = 0usize;
+        for project_id in list_project_ids(&global).map_err(|e| e.to_string())? {
+            if self.is_blocked(&project_id) {
+                continue;
+            }
+            let conn = open_ingest(&self.paths, &project_id).map_err(|e| e.to_string())?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT clip_id, project_proxy_path, proxy_path, source_path, original_path
+                     FROM ingest_assets
+                     WHERE import_status IN ('imported', 'done')
+                     ORDER BY clip_id",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (clip_id, project_proxy, proxy, source, original) =
+                    row.map_err(|e| e.to_string())?;
+                if filmstrip_ready(&self.paths, &project_id, &clip_id) {
+                    continue;
+                }
+                let Some(media) = first_existing_path(&[project_proxy, proxy, source, original])
+                else {
+                    continue;
+                };
+                self.enqueue(&project_id, &clip_id, &media, frames);
+                queued += 1;
+            }
+        }
+        Ok(queued)
+    }
+
     pub fn spawn(self: Arc<Self>) {
         tokio::spawn(async move {
             loop {
@@ -132,4 +179,34 @@ impl FilmstripWorker {
             }
         });
     }
+}
+
+fn filmstrip_ready(paths: &ProjectPaths, project_id: &str, clip_id: &str) -> bool {
+    let Some(fs) = get_filmstrip(paths, project_id, clip_id) else {
+        return false;
+    };
+    if fs.get("status").and_then(|v| v.as_str()) != Some("ready") {
+        return false;
+    }
+    let Ok(frames) = list_frames_for_clip(paths, project_id, clip_id) else {
+        return false;
+    };
+    !frames.is_empty()
+        && frames.iter().all(|frame| {
+            frame
+                .get("path")
+                .and_then(|v| v.as_str())
+                .map(Path::new)
+                .map(|path| path.is_file())
+                .unwrap_or(false)
+        })
+}
+
+fn first_existing_path(values: &[String]) -> Option<PathBuf> {
+    values
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
 }

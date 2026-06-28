@@ -1,6 +1,8 @@
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+use crate::frame_time::seconds_to_timecode;
+
 use super::db::{list_parts, read_row, touch_draft, StoryPartRow};
 
 pub const TIMELINE_EPS: f64 = 0.001;
@@ -138,12 +140,13 @@ fn list_marker_slots(conn: &Connection) -> rusqlite::Result<Vec<StoryMarkerSlotR
     rows.collect()
 }
 
-pub fn marker_json(row: &StoryMarkerRow) -> Value {
+pub fn marker_json(row: &StoryMarkerRow, _parts: &[StoryPartRow]) -> Value {
+    let tc = seconds_to_timecode(row.timeline_sec, 25.0);
     json!({
         "marker_id": row.marker_id,
         "timeline_sec": row.timeline_sec,
-        "tc": row.tc,
-        "label": row.label,
+        "tc": tc,
+        "label": tc,
         "sort_index": row.sort_index,
         "origin_part_id": row.origin_part_id,
         "origin_local_sec": row.origin_local_sec,
@@ -167,7 +170,11 @@ pub fn marker_slot_json(row: &StoryMarkerSlotRow) -> Value {
 }
 
 pub fn markers_snapshot(conn: &Connection) -> rusqlite::Result<Vec<Value>> {
-    Ok(list_markers(conn)?.iter().map(marker_json).collect())
+    let parts = list_parts(conn)?;
+    Ok(list_markers(conn)?
+        .iter()
+        .map(|row| marker_json(row, &parts))
+        .collect())
 }
 
 pub fn marker_slots_snapshot(conn: &Connection) -> rusqlite::Result<Vec<Value>> {
@@ -226,22 +233,44 @@ fn set_selected_slot_id(conn: &Connection, slot_id: &str) -> rusqlite::Result<()
     Ok(())
 }
 
+/// Ensures exactly one automatic start marker (M at timeline 0) for the whole story.
+/// Must never create markers at other segment starts — only here via `recompute_marker_slots`.
 fn ensure_start_marker(conn: &Connection) -> rusqlite::Result<()> {
-    let duration = timeline_duration_from_parts(&list_parts(conn)?);
+    let parts = list_parts(conn)?;
+    let duration = timeline_duration_from_parts(&parts);
     if duration <= TIMELINE_EPS {
+        conn.execute("DELETE FROM story_marker_slots", [])?;
+        conn.execute("DELETE FROM story_markers", [])?;
+        conn.execute(
+            "UPDATE story_state SET selected_slot_id = '' WHERE id = 1",
+            [],
+        )?;
         return Ok(());
     }
     let markers = list_markers(conn)?;
-    if markers.iter().any(|m| m.timeline_sec < TIMELINE_EPS) {
+    let first_part_id = parts
+        .first()
+        .map(|part| part.part_id.as_str())
+        .unwrap_or("");
+    if let Some(marker) = markers.iter().find(|m| m.timeline_sec < TIMELINE_EPS) {
+        let start_tc = seconds_to_timecode(0.0, 25.0);
+        conn.execute(
+            "UPDATE story_markers
+             SET origin_part_id = ?1, origin_local_sec = 0, tc = ?2, label = ?3
+             WHERE marker_id = ?4",
+            params![first_part_id, start_tc, start_tc, marker.marker_id],
+        )?;
         return Ok(());
     }
     let now = crate::project::db::now_str();
     let marker_id = new_marker_id();
+    let start_tc = seconds_to_timecode(0.0, 25.0);
     conn.execute(
         "INSERT INTO story_markers
-            (marker_id, timeline_sec, tc, label, sort_index, origin_part_id, created_at, updated_at)
-         VALUES (?1, 0, '', '', 0, '', ?2, ?2)",
-        params![marker_id, now],
+            (marker_id, timeline_sec, tc, label, sort_index, origin_part_id,
+             origin_local_sec, created_at, updated_at)
+         VALUES (?1, 0, ?2, ?3, 0, ?4, 0, ?5, ?5)",
+        params![marker_id, start_tc, start_tc, first_part_id, now],
     )?;
     Ok(())
 }
@@ -323,7 +352,7 @@ pub fn finalize_story_mutation(conn: &Connection) -> rusqlite::Result<()> {
 pub fn create_marker(
     conn: &Connection,
     timeline_sec: f64,
-    label: Option<&str>,
+    _label: Option<&str>,
     origin_part_id: Option<&str>,
     origin_local_sec: Option<f64>,
 ) -> Result<(), String> {
@@ -342,15 +371,17 @@ pub fn create_marker(
     }
     let marker_id = new_marker_id();
     let now = crate::project::db::now_str();
-    let label = label.unwrap_or("").trim();
     let origin_part_id = origin_part_id.unwrap_or("").trim();
+    let tc = seconds_to_timecode(timeline_sec, 25.0);
+    let label = tc.clone();
     conn.execute(
         "INSERT INTO story_markers
             (marker_id, timeline_sec, tc, label, sort_index, origin_part_id, origin_local_sec, created_at, updated_at)
-         VALUES (?1, ?2, '', ?3, 0, ?4, ?5, ?6, ?6)",
+         VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?7)",
         params![
             marker_id,
             timeline_sec,
+            tc,
             label,
             origin_part_id,
             origin_local_sec,
@@ -406,15 +437,17 @@ pub fn move_marker(conn: &Connection, marker_id: &str, direction: &str) -> Resul
     let b_id = markers[swap_with].marker_id.clone();
     let a_sec = markers[idx].timeline_sec;
     let b_sec = markers[swap_with].timeline_sec;
+    let a_tc = seconds_to_timecode(b_sec, 25.0);
+    let b_tc = seconds_to_timecode(a_sec, 25.0);
     let now = crate::project::db::now_str();
     conn.execute(
-        "UPDATE story_markers SET timeline_sec = ?1, updated_at = ?2 WHERE marker_id = ?3",
-        params![b_sec, now, a_id],
+        "UPDATE story_markers SET timeline_sec = ?1, tc = ?2, label = ?3, updated_at = ?4 WHERE marker_id = ?5",
+        params![b_sec, a_tc, a_tc, now, a_id],
     )
     .map_err(|e| e.to_string())?;
     conn.execute(
-        "UPDATE story_markers SET timeline_sec = ?1, updated_at = ?2 WHERE marker_id = ?3",
-        params![a_sec, now, b_id],
+        "UPDATE story_markers SET timeline_sec = ?1, tc = ?2, label = ?3, updated_at = ?4 WHERE marker_id = ?5",
+        params![a_sec, b_tc, b_tc, now, b_id],
     )
     .map_err(|e| e.to_string())?;
     finalize_story_mutation(conn).map_err(|e| e.to_string())

@@ -1,13 +1,26 @@
 <section class="qnc-component qnc-filmstrip-viewer qnc-filmstrip-inline" data-qnc-panel="filmstrip-viewer">
-  <div class="qnc-filmstrip-track-stack">
-    <div class="qnc-filmstrip-inout" data-qnc-slot="inout-lane" title="Klik za seek">
-      <div class="qnc-filmstrip-inout-range"></div>
-      <div class="qnc-filmstrip-vshot-segments" data-qnc-slot="vshot-segments"></div>
-      <div class="qnc-filmstrip-inout-mark qnc-filmstrip-inout-mark--in">IN</div>
-      <div class="qnc-filmstrip-inout-mark qnc-filmstrip-inout-mark--out">OUT</div>
+  <div class="qnc-filmstrip-track-stack qnc-et">
+    <div class="qnc-et-labels qnc-filmstrip-labels" aria-hidden="true">
+      <span class="qnc-et-badge qnc-et-badge-a1" title="Audio 1">1</span>
+      <span class="qnc-et-badge qnc-et-badge-v" title="Video">V</span>
+      <span class="qnc-et-badge qnc-et-badge-a2" title="Audio 2">2</span>
     </div>
-    <div class="qnc-filmstrip-vshots" data-qnc-slot="virtual-shots"></div>
-    <div class="thumbnail-strip" data-qnc-slot="frames"></div>
-    <div class="qnc-filmstrip-playhead" data-qnc-slot="playhead"></div>
+    <div class="qnc-et-scrub qnc-filmstrip-scrub">
+      <div class="qnc-et-rail qnc-et-rail-audio qnc-filmstrip-audio qnc-filmstrip-audio-1">
+        <span class="qnc-et-wave story-audio-wave" aria-hidden="true"></span>
+      </div>
+      <div class="qnc-et-rail qnc-et-rail-video qnc-filmstrip-inout" data-qnc-slot="inout-lane" title="Klik za seek">
+        <div class="thumbnail-strip" data-qnc-slot="frames"></div>
+        <div class="qnc-filmstrip-inout-range"></div>
+        <div class="qnc-filmstrip-vshot-segments" data-qnc-slot="vshot-segments"></div>
+        <div class="qnc-filmstrip-inout-mark qnc-filmstrip-inout-mark--in">IN</div>
+        <div class="qnc-filmstrip-inout-mark qnc-filmstrip-inout-mark--out">OUT</div>
+      </div>
+      <div class="qnc-et-rail qnc-et-rail-audio qnc-filmstrip-audio qnc-filmstrip-audio-2">
+        <span class="qnc-et-wave qnc-et-wave-secondary story-audio-wave story-audio-wave-secondary" aria-hidden="true"></span>
+      </div>
+      <div class="qnc-filmstrip-playhead" data-qnc-slot="playhead"></div>
+    </div>
   </div>
+  <div class="qnc-filmstrip-vshots" data-qnc-slot="virtual-shots"></div>
 </section>

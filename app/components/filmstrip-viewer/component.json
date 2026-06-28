@@ -1,7 +1,7 @@
 {
   "component_id": "filmstrip-viewer",
   "global_id": "filmstrip-viewer",
-      "version": "1.0.3",
+      "version": "1.1.0",
   "source_plugin_id": "core",
   "kind": "panel",
   "description": "Prenosivi filmstrip viewer — globalna QNC komponenta.",
@@ -14,6 +14,7 @@
   },
   "assets": {
     "css": [
+      "/app/components/editorial-timeline/component.css",
       "/app/components/media-thumb/component.css",
       "/app/components/filmstrip-viewer/component.css"
     ],
@@ -39,7 +40,7 @@
     ],
     "backend_actions": ["filmstrip.build"],
     "requires": ["QNC.componentBus"],
-    "requires_components": ["media-thumb"],
+    "requires_components": ["media-thumb", "editorial-timeline"],
     "owns_state": false
   }
 }

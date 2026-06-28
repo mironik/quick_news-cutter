@@ -7,7 +7,9 @@ use serde_json::{json, Value};
 use super::db::{get_setting, json_string, parse_json, set_setting};
 
 const KEY: &str = "keyboard_shortcuts_user";
-const PRESET_ORDER: &[&str] = &["default", "resolve", "premiere", "finalcut", "edius", "avid"];
+const PRESET_ORDER: &[&str] = &[
+    "default", "resolve", "premiere", "finalcut", "edius", "avid",
+];
 
 pub fn load_keyboard_user(conn: &Connection) -> rusqlite::Result<Value> {
     let raw = get_setting(conn, KEY, "")?;
@@ -29,7 +31,10 @@ pub fn save_keyboard_user(conn: &Connection, user: &Value) -> rusqlite::Result<V
 
 /// Katalog NLE preseta — host čita manifest; klijent ide samo preko API-ja.
 pub fn list_keyboard_presets(root: &Path) -> Value {
-    let path = root.join("app").join("shell").join("keyboard-shortcuts.json");
+    let path = root
+        .join("app")
+        .join("shell")
+        .join("keyboard-shortcuts.json");
     let fallback = || {
         json!(PRESET_ORDER
             .iter()

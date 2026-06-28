@@ -792,7 +792,13 @@ fn persist_project_settings_kv(
     template_id: &str,
     settings: &Value,
 ) -> rusqlite::Result<()> {
-    replace_object(conn, "project_settings_kv", "project_id", project_id, settings)?;
+    replace_object(
+        conn,
+        "project_settings_kv",
+        "project_id",
+        project_id,
+        settings,
+    )?;
     let now = now_str();
     conn.execute(
         "INSERT INTO project_settings (project_id, template_id, settings_json, created_at, updated_at)
@@ -821,9 +827,8 @@ fn ensure_project_workflow(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .trim();
-    let needs_repair = current.is_empty()
-        || current != expected
-        || (expected.len() > 1 && entry.is_empty());
+    let needs_repair =
+        current.is_empty() || current != expected || (expected.len() > 1 && entry.is_empty());
     if needs_repair {
         write_project_workflow(conn, project_id, settings)?;
     }

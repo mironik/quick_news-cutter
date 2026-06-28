@@ -8,8 +8,9 @@ use crate::project::db::ProjectPaths;
 
 use super::asset_row::IngestAssetRow;
 use super::db::{
-    copy_card_image_to_poster, ensure_ingest_dirs, get_meta, ingest_asset_meta, open_ingest,
-    poster_exists, set_thumb_ready_path, set_thumb_status, thumbnail_path,
+    copy_card_image_to_poster, ensure_ingest_dirs, get_meta, ingest_asset_meta,
+    mark_ingest_job_done, mark_ingest_job_error, mark_ingest_job_processing, open_ingest,
+    poster_exists, queue_ingest_job, set_thumb_ready_path, set_thumb_status, thumbnail_path,
 };
 use super::store::reconcile_thumbnail_rows;
 use super::thumb::extract_poster_jpeg;
@@ -92,6 +93,10 @@ pub fn copy_thumbs_from_card(
     let mut no_thumb = Vec::new();
 
     for row in rows {
+        queue_ingest_job(&conn, "thumb_card", &row.source_id, &row.clip_id)
+            .map_err(|e| e.to_string())?;
+        mark_ingest_job_processing(&conn, "thumb_card", &row.source_id, &row.clip_id)
+            .map_err(|e| e.to_string())?;
         if row.status == "processing" {
             set_thumb_status(&conn, &row.source_id, &row.clip_id, "pending", "")
                 .map_err(|e| e.to_string())?;
@@ -132,9 +137,13 @@ pub fn copy_thumbs_from_card(
                 ],
             )
             .map_err(|e| e.to_string())?;
+            mark_ingest_job_done(&conn, "thumb_card", &row.source_id, &row.clip_id)
+                .map_err(|e| e.to_string())?;
             copied += 1;
         } else {
             set_thumb_status(&conn, &row.source_id, &row.clip_id, "no_card_thumb", "")
+                .map_err(|e| e.to_string())?;
+            mark_ingest_job_done(&conn, "thumb_card", &row.source_id, &row.clip_id)
                 .map_err(|e| e.to_string())?;
             no_thumb.push(row.clip_id);
         }
@@ -197,6 +206,8 @@ pub fn generate_thumbs_from_proxy(
                 continue;
             }
         }
+        queue_ingest_job(&conn, "thumb_proxy", &row.source_id, &row.clip_id)
+            .map_err(|e| e.to_string())?;
 
         let poster = thumbnail_path(paths, project_id, &row.clip_id);
         let mut meta = ingest_asset_meta(&row.meta_input());
@@ -234,6 +245,8 @@ pub fn generate_thumbs_from_proxy(
                 ],
             )
             .map_err(|e| e.to_string())?;
+            mark_ingest_job_done(&conn, "thumb_proxy", &row.source_id, &row.clip_id)
+                .map_err(|e| e.to_string())?;
             done += 1;
             continue;
         }
@@ -241,11 +254,15 @@ pub fn generate_thumbs_from_proxy(
         if poster_exists(&poster) {
             set_thumb_ready_path(&conn, &row.source_id, &row.clip_id, &poster)
                 .map_err(|e| e.to_string())?;
+            mark_ingest_job_done(&conn, "thumb_proxy", &row.source_id, &row.clip_id)
+                .map_err(|e| e.to_string())?;
             done += 1;
             continue;
         }
 
         set_thumb_status(&conn, &row.source_id, &row.clip_id, "processing", "")
+            .map_err(|e| e.to_string())?;
+        mark_ingest_job_processing(&conn, "thumb_proxy", &row.source_id, &row.clip_id)
             .map_err(|e| e.to_string())?;
 
         let proxy = proxy_poster_source_path(&meta);
@@ -275,17 +292,16 @@ pub fn generate_thumbs_from_proxy(
                     rusqlite::params![row.source_id, row.clip_id, poster.to_string_lossy()],
                 )
                 .map_err(|e| e.to_string())?;
+                mark_ingest_job_done(&conn, "thumb_proxy", &row.source_id, &row.clip_id)
+                    .map_err(|e| e.to_string())?;
                 done += 1;
             }
             Ok(()) => {
-                set_thumb_status(
-                    &conn,
-                    &row.source_id,
-                    &row.clip_id,
-                    "error",
-                    "poster nije kreiran iz proxya",
-                )
-                .map_err(|e| e.to_string())?;
+                let msg = "poster nije kreiran iz proxya";
+                set_thumb_status(&conn, &row.source_id, &row.clip_id, "error", msg)
+                    .map_err(|e| e.to_string())?;
+                mark_ingest_job_error(&conn, "thumb_proxy", &row.source_id, &row.clip_id, msg)
+                    .map_err(|e| e.to_string())?;
             }
             Err(err) => {
                 let msg = if err.len() > 240 {
@@ -294,6 +310,8 @@ pub fn generate_thumbs_from_proxy(
                     err
                 };
                 set_thumb_status(&conn, &row.source_id, &row.clip_id, "error", &msg)
+                    .map_err(|e| e.to_string())?;
+                mark_ingest_job_error(&conn, "thumb_proxy", &row.source_id, &row.clip_id, &msg)
                     .map_err(|e| e.to_string())?;
             }
         }

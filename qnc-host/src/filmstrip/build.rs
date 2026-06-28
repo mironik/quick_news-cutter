@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use crate::ingest::thumb::{extract_poster_jpeg_at_seek, media_duration_sec, timeline_seek_seconds};
+use crate::ingest::thumb::{
+    extract_poster_jpeg_at_seek, media_duration_sec, timeline_seek_seconds,
+};
 use crate::project::db::ProjectPaths;
 
 use super::store::{

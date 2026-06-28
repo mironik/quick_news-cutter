@@ -85,6 +85,79 @@ fn filmstrip_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     }))
 }
 
+fn url_encode_component(raw: &str) -> String {
+    raw.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Snapshot jednog klipa za API — `filmstrip_frames` iz SQLite, ne generirano u JS-u.
+pub fn clip_filmstrip_snapshot(
+    paths: &ProjectPaths,
+    project_id: &str,
+    clip_id: &str,
+) -> Value {
+    let clip_id = clip_id.trim();
+    if clip_id.is_empty() {
+        return json!({
+            "filmstrip_status": "missing",
+            "filmstrip_frames": [],
+        });
+    }
+    let Some(fs) = get_filmstrip(paths, project_id, clip_id) else {
+        return json!({
+            "filmstrip_status": "missing",
+            "filmstrip_frames": [],
+        });
+    };
+    let status = fs
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("missing");
+    let mut out = json!({
+        "filmstrip_status": status,
+        "filmstrip_frames": [],
+    });
+    if status != "ready" {
+        if let Some(err) = fs.get("error").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            out["filmstrip_error"] = json!(err);
+        }
+        return out;
+    }
+    let Ok(frames) = list_frames_for_clip(paths, project_id, clip_id) else {
+        return out;
+    };
+    if frames.is_empty() {
+        return out;
+    }
+    let filmstrip_frames: Vec<Value> = frames
+        .iter()
+        .map(|f| {
+            let index = f.get("index").and_then(|v| v.as_i64()).unwrap_or(0);
+            json!({
+                "frame_index": index,
+                "seek_sec": f.get("seek_sec").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                "url": format!(
+                    "/api/media-pool/thumbnail?clip_id={}&frame_index={}&project_id={}",
+                    url_encode_component(clip_id),
+                    index,
+                    url_encode_component(project_id),
+                ),
+            })
+        })
+        .collect();
+    out["filmstrip_frames"] = json!(filmstrip_frames);
+    if let Some(dur) = fs.get("duration_sec") {
+        out["timeline_duration_sec"] = dur.clone();
+    }
+    out
+}
+
 pub fn get_filmstrip(paths: &ProjectPaths, project_id: &str, clip_id: &str) -> Option<Value> {
     let conn = open_db(paths, project_id).ok()?;
     conn.query_row(
@@ -130,7 +203,9 @@ fn frame_file_valid(path: &Path) -> bool {
 }
 
 fn parse_frame_filename(name: &str) -> Option<(usize, f64)> {
-    let stem = name.strip_suffix(".jpg").or_else(|| name.strip_suffix(".JPG"))?;
+    let stem = name
+        .strip_suffix(".jpg")
+        .or_else(|| name.strip_suffix(".JPG"))?;
     let (idx_part, seek_part) = stem.split_once('_')?;
     let index: usize = idx_part.parse().ok()?;
     let seek: f64 = seek_part.replace('_', ".").parse().ok()?;
@@ -266,11 +341,7 @@ pub fn save_filmstrip(
         .cloned()
         .collect();
     let frame_count = valid.len() as i64;
-    let status = if frame_count > 0 {
-        "ready"
-    } else {
-        "error"
-    };
+    let status = if frame_count > 0 { "ready" } else { "error" };
     let conn = open_db(paths, project_id)?;
     let now = now_str();
     let built_at = if status == "ready" {
@@ -367,10 +438,7 @@ mod tests {
 
     #[test]
     fn save_filmstrip_writes_frames_to_db() {
-        let base = std::env::temp_dir().join(format!(
-            "qnc_filmstrip_test_{}",
-            std::process::id()
-        ));
+        let base = std::env::temp_dir().join(format!("qnc_filmstrip_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         let paths = test_paths(&base);
@@ -401,10 +469,7 @@ mod tests {
 
     #[test]
     fn sync_from_disk_registers_existing_jpgs() {
-        let base = std::env::temp_dir().join(format!(
-            "qnc_filmstrip_sync_{}",
-            std::process::id()
-        ));
+        let base = std::env::temp_dir().join(format!("qnc_filmstrip_sync_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         let paths = test_paths(&base);

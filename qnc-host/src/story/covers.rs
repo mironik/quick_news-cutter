@@ -76,17 +76,6 @@ fn cover_exists(conn: &Connection, cover_id: &str) -> Result<bool, String> {
     Ok(n > 0)
 }
 
-fn next_sort_index_for_interval(conn: &Connection, slot_signature: &str) -> Result<i64, String> {
-    let max_idx: i64 = conn
-        .query_row(
-            "SELECT COALESCE(MAX(sort_index), -1) FROM story_covers WHERE slot_signature = ?1",
-            params![slot_signature],
-            |r| r.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    Ok(max_idx + 1)
-}
-
 pub fn list_covers(conn: &Connection) -> rusqlite::Result<Vec<StoryCoverRow>> {
     ensure_cover_schema(conn)?;
     let mut stmt = conn.prepare(
@@ -223,6 +212,10 @@ pub fn create_cover(
     slot_id: &str,
     clip_id: Option<&str>,
     virtual_shot_id: Option<&str>,
+    in_tc: Option<&str>,
+    out_tc: Option<&str>,
+    in_seconds: Option<f64>,
+    out_seconds: Option<f64>,
     title: Option<&str>,
     note: Option<&str>,
 ) -> Result<(), String> {
@@ -239,18 +232,25 @@ pub fn create_cover(
         .map(|v| validate_id_field(v, "virtual_shot_id"))
         .transpose()?
         .unwrap_or_default();
+    let in_tc = in_tc.unwrap_or("").trim();
+    let out_tc = out_tc.unwrap_or("").trim();
     let title = title.unwrap_or("").trim();
     let note = note.unwrap_or("").trim();
     let cover_id = new_cover_id();
     let now = crate::project::db::now_str();
     let sig = slot.slot_signature.clone();
-    let sort_index = next_sort_index_for_interval(conn, &sig)?;
+    conn.execute(
+        "DELETE FROM story_covers WHERE slot_signature = ?1",
+        params![sig],
+    )
+    .map_err(|e| e.to_string())?;
+    let sort_index = 0;
     conn.execute(
         "INSERT INTO story_covers
             (cover_id, timeline_start_sec, timeline_end_sec, slot_signature, slot_index,
              clip_id, virtual_shot_id, title, note,
              in_tc, out_tc, in_seconds, out_seconds, sort_index, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '', '', NULL, NULL, ?10, ?11, ?11)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)",
         params![
             cover_id,
             slot.start_sec,
@@ -261,6 +261,10 @@ pub fn create_cover(
             virtual_shot_id,
             title,
             note,
+            in_tc,
+            out_tc,
+            in_seconds,
+            out_seconds,
             sort_index,
             now,
         ],

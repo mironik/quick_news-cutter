@@ -51,14 +51,17 @@ window.QNC = window.QNC || {};
     const lane = inoutLane(root);
     if (!lane || lane.dataset.qncInoutBound === '1') return;
     lane.dataset.qncInoutBound = '1';
-    lane.addEventListener('click', (event) => {
-      if (event.target?.closest?.('.qnc-filmstrip-vshot-seg')) return;
+    lane.addEventListener('pointerdown', (event) => {
+      if (event.button != null && event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
       const clipId = root?.dataset?.clipId || cfg?.clipId || '';
       const duration = Number(root?.dataset?.durationSec || cfg?.durationSec || 0);
       if (!clipId || !duration) return;
-      const sec = clickToSeconds(lane, duration, event, cfg?.snapFn);
-      emitSeek(root, cfg?.hostPluginId || 'media_pool', clipId, sec);
-    });
+      const snapFn = root?._qncFilmstripSnapFn || cfg?.snapFn;
+      const sec = clickToSeconds(lane, duration, event, snapFn);
+      emitSeek(root, root?._qncFilmstripHostPluginId || cfg?.hostPluginId || 'media_pool', clipId, sec);
+    }, true);
   }
 
   function paintVirtualShotSegments(lane, shots, duration, activeShotId) {
@@ -134,6 +137,9 @@ window.QNC = window.QNC || {};
 
     const duration = Number(data.duration_sec || data.durationSec || root.dataset.durationSec || 0);
     if (duration > 0) root.dataset.durationSec = String(duration);
+    if (data.clip_id) root.dataset.clipId = String(data.clip_id);
+    root._qncFilmstripSnapFn = typeof data.snapFn === 'function' ? data.snapFn : null;
+    root._qncFilmstripHostPluginId = data.hostPluginId || root.dataset.hostPluginId || 'media_pool';
 
     const active = !!data.active;
     stack.classList.toggle('is-active', active);
@@ -204,6 +210,39 @@ window.QNC = window.QNC || {};
     const n = Math.max(1, Number(slots) || DEFAULTS.defaultSlots);
     if (frames.length <= n) return frames.slice();
     return sampleIndices(frames.length, n).map((idx) => frames[idx]);
+  }
+
+  function framesInRange(frames, inSeconds, outSeconds) {
+    const list = Array.isArray(frames) ? frames : [];
+    const inS = Number(inSeconds);
+    const outS = Number(outSeconds);
+    if (!Number.isFinite(inS) || !Number.isFinite(outS) || outS <= inS) return list;
+    const filtered = list.filter((frame) => {
+      const sec = Number(frame?.seek_sec ?? frame?.seek ?? 0);
+      return sec >= inS - 0.001 && sec <= outS + 0.001;
+    });
+    return filtered.length ? filtered : list;
+  }
+
+  async function loadClipFrames(input) {
+    const clipId = String(input?.clipId || input?.clip_id || '').trim();
+    if (!clipId) return [];
+    const projectId = input?.projectId || input?.project_id || (QNC.getProjectId ? QNC.getProjectId() : '');
+    const slots = Number(input?.slots || DEFAULTS.defaultSlots);
+    const url =
+      '/api/media-pool/filmstrip?clip_id=' +
+      encodeURIComponent(clipId) +
+      '&project_id=' +
+      encodeURIComponent(projectId || '');
+    const data = await fetch(url, { cache: 'no-store' }).then((r) => {
+      if (!r.ok) throw new Error('filmstrip ' + r.status);
+      return r.json();
+    });
+    const ranged = framesInRange(data.frames || [], input?.inSeconds ?? input?.in_seconds, input?.outSeconds ?? input?.out_seconds);
+    return sampleFrames(ranged, slots).map((frame) => ({
+      ...frame,
+      url: frame.url || frame.thumb_url || defaultThumbUrl(clipId, frame.seek_sec ?? frame.seek ?? 0, { projectId }),
+    }));
   }
 
   function seeksFromRange(inSeconds, outSeconds, slots) {
@@ -328,6 +367,7 @@ window.QNC = window.QNC || {};
       slot.classList.remove('loading');
       if (cfg.durationSec > 0) {
         slot.onclick = (event) => {
+          event.stopPropagation();
           if (event.target?.closest?.('[data-qnc-action="filmstrip.seek"]')) return;
           const sec = clickToSeconds(slot, cfg.durationSec, event, cfg.snapFn);
           emitSeek(root, hostPluginId, clipId, sec);
@@ -358,6 +398,7 @@ window.QNC = window.QNC || {};
         btn.title = title;
         btn.addEventListener('click', (event) => {
           event.stopPropagation();
+          if (root.classList.contains('qnc-filmstrip-inline')) return;
           emitSeek(root, hostPluginId, clipId, sec);
         });
         const wrap = document.createElement('div');
@@ -385,6 +426,7 @@ window.QNC = window.QNC || {};
 
     if (cfg.durationSec > 0) {
       slot.onclick = (event) => {
+        event.stopPropagation();
         if (event.target?.closest?.('[data-qnc-action="filmstrip.seek"]')) return;
         const sec = clickToSeconds(slot, cfg.durationSec, event, cfg.snapFn);
         emitSeek(root, hostPluginId, clipId, sec);
@@ -421,6 +463,7 @@ window.QNC = window.QNC || {};
       btn.title = title;
       btn.addEventListener('click', (event) => {
         event.stopPropagation();
+        if (root.classList.contains('qnc-filmstrip-inline')) return;
         emitSeek(root, hostPluginId, clipId, sec);
       });
       const wrap = document.createElement('div');
@@ -532,6 +575,8 @@ window.QNC = window.QNC || {};
     sampleIndices,
     seeksFromTimeline,
     sampleFrames,
+    framesInRange,
+    loadClipFrames,
     seeksFromRange,
     clickToSeconds,
     thumbUrl: defaultThumbUrl,

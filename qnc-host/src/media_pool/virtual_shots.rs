@@ -1,9 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Value};
-
-use crate::ingest::thumb::extract_poster_jpeg_at_seek;
+use crate::ingest::thumb::{extract_poster_jpeg_at_seek, media_duration_sec};
 use crate::project::db::{now_str, ProjectPaths};
 
 use super::db::media_pool_dir;
@@ -25,6 +23,44 @@ fn cover_file(shot_dir: &Path, kind: &str) -> PathBuf {
     }
 }
 
+fn bounded_seek(source: &Path, seek_sec: f64) -> f64 {
+    let seek = seek_sec.max(0.0);
+    if let Some(duration) = media_duration_sec(source) {
+        if duration > 0.08 {
+            return seek.min((duration - 0.04).max(0.0));
+        }
+    }
+    seek
+}
+
+fn extract_cover_with_retries(
+    source: &Path,
+    dest: &Path,
+    preferred_sec: f64,
+    fallback_sec: f64,
+) -> Result<(), String> {
+    let mut last_err = String::new();
+    let candidates = [
+        bounded_seek(source, preferred_sec),
+        bounded_seek(source, preferred_sec - 0.04),
+        bounded_seek(source, preferred_sec - 0.12),
+        bounded_seek(source, fallback_sec),
+    ];
+    let mut tried: Vec<i64> = Vec::new();
+    for sec in candidates {
+        let key = (sec * 1000.0).round() as i64;
+        if tried.contains(&key) {
+            continue;
+        }
+        tried.push(key);
+        match extract_poster_jpeg_at_seek(source, dest, sec) {
+            Ok(()) => return Ok(()),
+            Err(err) => last_err = err,
+        }
+    }
+    Err(last_err)
+}
+
 pub fn write_shot_covers(
     paths: &ProjectPaths,
     project_id: &str,
@@ -41,10 +77,19 @@ pub fn write_shot_covers(
     let cover = cover_file(&dir, "in");
     let out_cover = cover_file(&dir, "out");
     if !cover.is_file() {
-        extract_poster_jpeg_at_seek(&proxy, &cover, in_sec)?;
+        extract_cover_with_retries(&proxy, &cover, in_sec, 0.0)?;
     }
     if !out_cover.is_file() {
-        extract_poster_jpeg_at_seek(&proxy, &out_cover, out_sec)?;
+        if let Err(out_err) = extract_cover_with_retries(&proxy, &out_cover, out_sec - 0.04, in_sec)
+        {
+            if cover.is_file() {
+                fs::copy(&cover, &out_cover).map_err(|copy_err| {
+                    format!("out cover ffmpeg: {out_err}; kopiranje IN covera: {copy_err}")
+                })?;
+            } else {
+                return Err(out_err);
+            }
+        }
     }
     Ok((cover, out_cover))
 }
@@ -56,24 +101,25 @@ pub fn cover_path_for_shot(
     kind: &str,
 ) -> Result<Option<PathBuf>, String> {
     let conn = super::db::open_db(paths, project_id)?;
-    let raw: Option<String> = conn
+    let row: Option<(String, String, String, f64, f64)> = conn
         .query_row(
-            "SELECT data_json FROM virtual_shots WHERE shot_id = ?1",
+            "SELECT cover_path, out_cover_path, clip_id, in_seconds, out_seconds
+             FROM virtual_shots WHERE shot_id = ?1",
             rusqlite::params![shot_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .ok();
-    let data = raw
-        .as_deref()
-        .map(|s| serde_json::from_str::<Value>(s).unwrap_or(json!({})))
-        .unwrap_or(json!({}));
-    let field = if kind == "out" || kind == "out_cover" || kind == "end" {
-        "out_cover_path"
-    } else {
-        "cover_path"
+    let Some((cover_raw, out_cover_raw, clip_id, in_sec, out_sec)) = row else {
+        return Ok(None);
     };
-    if let Some(p) = data.get(field).and_then(|v| v.as_str()) {
-        let path = PathBuf::from(p);
+    let want_out = kind == "out" || kind == "out_cover" || kind == "end";
+    let stored = if want_out {
+        out_cover_raw.trim()
+    } else {
+        cover_raw.trim()
+    };
+    if !stored.is_empty() {
+        let path = PathBuf::from(stored);
         if path.is_file() {
             return Ok(Some(path));
         }
@@ -83,35 +129,26 @@ pub fn cover_path_for_shot(
         return Ok(Some(fallback));
     }
 
-    let row: Option<(String, f64, f64)> = conn
-        .query_row(
-            "SELECT clip_id, in_seconds, out_seconds FROM virtual_shots WHERE shot_id = ?1",
-            rusqlite::params![shot_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .ok();
-    let Some((clip_id, in_sec, out_sec)) = row else {
-        return Ok(None);
-    };
     if out_sec <= in_sec {
         return Ok(None);
     }
     let (cover, out_cover) =
         write_shot_covers(paths, project_id, shot_id, &clip_id, in_sec, out_sec)?;
-    let cover_path = if field == "out_cover_path" {
+    let cover_path = if want_out {
         out_cover.clone()
     } else {
         cover.clone()
     };
-    let mut patch = data;
-    if let Some(obj) = patch.as_object_mut() {
-        obj.insert("cover_path".into(), json!(cover.to_string_lossy()));
-        obj.insert("out_cover_path".into(), json!(out_cover.to_string_lossy()));
-        obj.insert("updated_at".into(), json!(now_str()));
-    }
     conn.execute(
-        "UPDATE virtual_shots SET data_json = ?1, updated_at = ?2 WHERE shot_id = ?3",
-        rusqlite::params![patch.to_string(), now_str(), shot_id],
+        "UPDATE virtual_shots
+         SET cover_path = ?1, out_cover_path = ?2, updated_at = ?3
+         WHERE shot_id = ?4",
+        rusqlite::params![
+            cover.to_string_lossy(),
+            out_cover.to_string_lossy(),
+            now_str(),
+            shot_id,
+        ],
     )
     .map_err(|e| e.to_string())?;
     Ok(Some(cover_path))
@@ -137,15 +174,4 @@ pub fn delete_virtual_shot(
         let _ = fs::remove_dir_all(&dir);
     }
     Ok(true)
-}
-
-pub fn seconds_to_timecode(seconds: f64, fps: u32) -> String {
-    let f = fps.max(1);
-    let total = (seconds.max(0.0) * f as f64).round() as i64;
-    let frames = total % f as i64;
-    let total_sec = total / f as i64;
-    let ss = total_sec % 60;
-    let mm = (total_sec / 60) % 60;
-    let hh = total_sec / 3600;
-    format!("{hh:02}:{mm:02}:{ss:02}:{frames:02}")
 }

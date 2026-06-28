@@ -5,8 +5,10 @@ use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
 
-use crate::project::db::ProjectPaths;
+use crate::project::db::{open_global, ProjectPaths};
+use crate::project::list_project_ids;
 
+use super::db::{open_ingest, queue_ingest_job, reset_processing_ingest_jobs};
 use super::thumb_process::generate_thumbs_from_proxy;
 
 #[derive(Clone)]
@@ -74,6 +76,12 @@ impl ThumbWorker {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
+        if let Err(err) = self.queue_thumb_jobs(pid, &ids) {
+            warn!(
+                "ingest proxy thumbs: project={} queue jobs err={}",
+                pid, err
+            );
+        }
         self.pending
             .lock()
             .expect("proxy thumb queue")
@@ -81,6 +89,37 @@ impl ThumbWorker {
                 project_id: pid.to_string(),
                 clip_ids: ids,
             });
+    }
+
+    pub fn enqueue_recoverable_projects(&self) -> Result<usize, String> {
+        let global = open_global(&self.paths).map_err(|e| e.to_string())?;
+        let mut queued = 0usize;
+        for project_id in list_project_ids(&global).map_err(|e| e.to_string())? {
+            if self.is_blocked(&project_id) {
+                continue;
+            }
+            let conn = open_ingest(&self.paths, &project_id).map_err(|e| e.to_string())?;
+            reset_processing_ingest_jobs(&conn).map_err(|e| e.to_string())?;
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM ingest_assets
+                     WHERE thumb_status IN ('pending', 'processing', 'no_card_thumb', 'error')
+                       AND (
+                            import_status IN ('imported', 'done')
+                            OR project_proxy_path != ''
+                            OR proxy_path != ''
+                            OR card_thumb_path != ''
+                       )",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            if count > 0 {
+                self.enqueue_proxy_generate(&project_id, &[]);
+                queued += 1;
+            }
+        }
+        Ok(queued)
     }
 
     pub fn spawn(self: Arc<Self>) {
@@ -137,5 +176,47 @@ impl ThumbWorker {
             return Ok(0);
         }
         generate_thumbs_from_proxy(&self.paths, project_id, clip_ids)
+    }
+
+    fn queue_thumb_jobs(&self, project_id: &str, clip_ids: &[String]) -> Result<(), String> {
+        let conn = open_ingest(&self.paths, project_id).map_err(|e| e.to_string())?;
+        if clip_ids.is_empty() {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT source_id, clip_id FROM ingest_assets
+                     WHERE thumb_status IN ('pending', 'processing', 'no_card_thumb', 'error')
+                       AND (
+                            import_status IN ('imported', 'done')
+                            OR project_proxy_path != ''
+                            OR proxy_path != ''
+                            OR card_thumb_path != ''
+                       )
+                     ORDER BY clip_id",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (source_id, clip_id) = row.map_err(|e| e.to_string())?;
+                queue_ingest_job(&conn, "thumb_proxy", &source_id, &clip_id)
+                    .map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
+        for clip_id in clip_ids {
+            let source_id: String = conn
+                .query_row(
+                    "SELECT source_id FROM ingest_assets WHERE clip_id = ?1 ORDER BY source_id LIMIT 1",
+                    rusqlite::params![clip_id],
+                    |r| r.get(0),
+                )
+                .unwrap_or_default();
+            if !source_id.trim().is_empty() {
+                queue_ingest_job(&conn, "thumb_proxy", &source_id, clip_id)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
     }
 }

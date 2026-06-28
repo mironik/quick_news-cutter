@@ -1,11 +1,22 @@
 use serde_json::{json, Value};
 
 use crate::filmstrip::{get_filmstrip, list_frames_for_clip, sync_filmstrip_from_disk};
-use crate::project::db::{ensure_project_dirs, ProjectPaths};
+use crate::project::db::{ensure_project_dirs, now_str, ProjectPaths};
 
 use super::db::{open_db, pool_summary, sync_pool_from_ingest_db};
 use super::ingest_db::read_imported_clips;
 use super::transcripts::clip_has_transcript;
+
+fn url_encode(raw: &str) -> String {
+    raw.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
 
 pub fn list_clips_enriched(paths: &ProjectPaths, project_id: &str) -> Result<Value, String> {
     ensure_project_dirs(paths, project_id).map_err(|e| e.to_string())?;
@@ -40,6 +51,7 @@ pub fn list_clips_enriched(paths: &ProjectPaths, project_id: &str) -> Result<Val
             .get("duration_sec")
             .and_then(|v| v.as_f64())
             .unwrap_or(0.0);
+        let fps = row.get("fps").and_then(|v| v.as_f64()).unwrap_or(0.0);
         let name = row
             .get("name")
             .and_then(|v| v.as_str())
@@ -59,6 +71,7 @@ pub fn list_clips_enriched(paths: &ProjectPaths, project_id: &str) -> Result<Val
             "original_path": original_path,
             "card_thumb_path": card_thumb_path,
             "duration_sec": duration,
+            "fps": fps,
         });
         sync_filmstrip_from_disk(paths, project_id, &clip_id, duration).ok();
         if let Some(fs) = get_filmstrip(paths, project_id, &clip_id) {
@@ -92,9 +105,17 @@ pub fn list_clips_enriched(paths: &ProjectPaths, project_id: &str) -> Result<Val
                         let filmstrip_frames: Vec<Value> = frames
                             .iter()
                             .map(|f| {
+                                let index =
+                                    f.get("index").and_then(|v| v.as_i64()).unwrap_or(0);
                                 json!({
-                                    "frame_index": f.get("index").and_then(|v| v.as_i64()).unwrap_or(0),
+                                    "frame_index": index,
                                     "seek_sec": f.get("seek_sec").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                                    "url": format!(
+                                        "/api/media-pool/thumbnail?clip_id={}&frame_index={}&project_id={}",
+                                        url_encode(&clip_id),
+                                        index,
+                                        url_encode(project_id)
+                                    ),
                                 })
                             })
                             .collect();
@@ -110,6 +131,119 @@ pub fn list_clips_enriched(paths: &ProjectPaths, project_id: &str) -> Result<Val
     Ok(json!({
         "clips": clips,
         "summary": pool_summary(&clips),
+    }))
+}
+
+fn clip_signature(clip: &Value) -> String {
+    let frames = clip.get("filmstrip_frames").cloned().unwrap_or(json!([]));
+    let seeks = clip.get("timeline_seeks").cloned().unwrap_or(json!([]));
+    serde_json::to_string(&json!({
+        "clip_id": clip.get("clip_id").cloned().unwrap_or(json!("")),
+        "name": clip.get("name").cloned().unwrap_or(json!("")),
+        "transferred": clip.get("transferred").cloned().unwrap_or(json!(false)),
+        "has_transcript": clip.get("has_transcript").cloned().unwrap_or(json!(false)),
+        "transcript_status": clip.get("transcript_status").cloned().unwrap_or(json!("")),
+        "filmstrip_status": clip.get("filmstrip_status").cloned().unwrap_or(json!("missing")),
+        "filmstrip_error": clip.get("filmstrip_error").cloned().unwrap_or(json!("")),
+        "fps": clip.get("fps").cloned().unwrap_or(json!(0)),
+        "timeline_duration_sec": clip.get("timeline_duration_sec").cloned().unwrap_or(json!(0)),
+        "timeline_seeks": seeks,
+        "filmstrip_frames": frames,
+    }))
+    .unwrap_or_default()
+}
+
+pub fn mark_displayed_clips(
+    paths: &ProjectPaths,
+    project_id: &str,
+    clips: &[Value],
+) -> Result<(), String> {
+    let conn = open_db(paths, project_id)?;
+    let now = now_str();
+    for clip in clips {
+        let clip_id = clip
+            .get("clip_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        if clip_id.is_empty() {
+            continue;
+        }
+        let signature = clip_signature(clip);
+        conn.execute(
+            "INSERT INTO media_pool_displayed_clips
+                (clip_id, snapshot_signature, displayed_at, updated_at)
+             VALUES (?1, ?2, ?3, ?3)
+             ON CONFLICT(clip_id) DO UPDATE SET
+                snapshot_signature = excluded.snapshot_signature,
+                displayed_at = excluded.displayed_at,
+                updated_at = excluded.updated_at",
+            rusqlite::params![clip_id, signature, now],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn list_incremental_updates(paths: &ProjectPaths, project_id: &str) -> Result<Value, String> {
+    let data = list_clips_enriched(paths, project_id)?;
+    let clips = data
+        .get("clips")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let conn = open_db(paths, project_id)?;
+    let existing: Vec<(String, String)> = conn
+        .prepare("SELECT clip_id, snapshot_signature FROM media_pool_displayed_clips")
+        .map_err(|e| e.to_string())?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    let existing_map: std::collections::HashMap<String, String> = existing.into_iter().collect();
+    let current_ids: std::collections::HashSet<String> = clips
+        .iter()
+        .filter_map(|clip| {
+            clip.get("clip_id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
+        .collect();
+    let mut changed = Vec::new();
+    for clip in &clips {
+        let clip_id = clip
+            .get("clip_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        if clip_id.is_empty() {
+            continue;
+        }
+        let signature = clip_signature(clip);
+        if existing_map.get(clip_id) != Some(&signature) {
+            changed.push(clip.clone());
+        }
+    }
+    let removed: Vec<String> = existing_map
+        .keys()
+        .filter(|id| !current_ids.contains(*id))
+        .cloned()
+        .collect();
+    for id in &removed {
+        conn.execute(
+            "DELETE FROM media_pool_displayed_clips WHERE clip_id = ?1",
+            rusqlite::params![id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if !changed.is_empty() {
+        mark_displayed_clips(paths, project_id, &changed)?;
+    }
+    Ok(json!({
+        "project_id": project_id,
+        "clips": changed,
+        "removed_clip_ids": removed,
+        "summary": data.get("summary").cloned().unwrap_or(json!({})),
     }))
 }
 

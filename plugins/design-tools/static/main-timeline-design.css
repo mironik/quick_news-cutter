@@ -1,0 +1,38 @@
+/* Design lab wrapper — komponenta u app/components/story-cut-part. */
+@import url('/app/components/story-cut-part/component.css?v=57');
+
+.qnc-design-preview--fill:has(.qnc-design-main-timeline-host) {
+  padding: 0;
+  overflow: auto;
+  background: #101010;
+}
+
+.qnc-design-preview--fill > .qnc-design-main-timeline-host {
+  flex: 1 1 auto;
+}
+
+.qnc-design-main-timeline-host {
+  min-width: 720px;
+  min-height: 100%;
+  display: grid;
+  align-content: start;
+  gap: var(--qnc-space-3);
+  padding: var(--qnc-space-3);
+  box-sizing: border-box;
+  background: #101010;
+}
+
+.qnc-design-main-timeline-frame {
+  min-width: 0;
+  display: grid;
+  gap: var(--qnc-space-2);
+}
+
+.qnc-design-main-timeline-frame .main-timeline {
+  width: 100%;
+  min-height: 96px;
+}
+
+.qnc-design-main-timeline-controls code {
+  color: var(--qnc-text);
+}

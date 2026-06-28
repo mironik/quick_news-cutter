@@ -22,7 +22,10 @@ use super::templates::{
     get_project_settings, get_project_template, get_project_workspace, list_project_templates,
     list_source_templates, save_project_settings,
 };
-use super::ui_state::{effective_template_settings, get_ui_state, get_ui_state_for_api, save_ui_state, touch_collab_session};
+use super::ui_state::{
+    effective_template_settings, get_ui_state, get_ui_state_for_api, save_ui_state,
+    touch_collab_session,
+};
 
 #[derive(Clone)]
 pub struct ProjectState {

@@ -2,7 +2,7 @@
 window.QNC = window.QNC || {};
 
 (function (QNC) {
-  const BASE_URL = '/app/shell/keyboard-shortcuts.json?v=68';
+  const BASE_URL = '/app/shell/keyboard-shortcuts.json?v=71';
   const LEGACY_STORAGE_KEY = 'qnc_keyboard_shortcuts';
   const API_URL = '/api/settings/keyboard-shortcuts';
 
@@ -39,6 +39,18 @@ window.QNC = window.QNC || {};
     if (!user || typeof user !== 'object') return merged;
     if (user.custom_presets && typeof user.custom_presets === 'object') {
       merged.presets = { ...(merged.presets || {}), ...user.custom_presets };
+    }
+    if (user.preset_overrides && typeof user.preset_overrides === 'object') {
+      Object.entries(user.preset_overrides).forEach(([presetId, scopes]) => {
+        if (!merged.presets?.[presetId] || !scopes || typeof scopes !== 'object') return;
+        Object.entries(scopes).forEach(([scopeId, actions]) => {
+          if (!actions || typeof actions !== 'object') return;
+          merged.presets[presetId][scopeId] = {
+            ...(merged.presets[presetId][scopeId] || {}),
+            ...deepClone(actions),
+          };
+        });
+      });
     }
     return merged;
   }
@@ -401,13 +413,14 @@ window.QNC = window.QNC || {};
     /**
      * @param {string} scopeId npr. "storyboard", "media_pool"
      * @param {Record<string, function>} handlers mapa action → callback
-     * @param {{ isActive?: () => boolean, ignoreInputIds?: string[] }} opts
+     * @param {{ isActive?: () => boolean, ignoreInputIds?: string[], capture?: boolean }} opts
      * @returns {Promise<() => void>} unbind
      */
     async bind(scopeId, handlers, opts) {
       await loadConfig();
       const isActive = opts?.isActive || (() => true);
       const ignoreInputIds = opts?.ignoreInputIds || [];
+      const capture = !!opts?.capture;
 
       const onKeyDown = (event) => {
         if (!isActive()) return;
@@ -415,15 +428,17 @@ window.QNC = window.QNC || {};
         const scope = bindingsForScope(scopeId);
         for (const [action, bindings] of Object.entries(scope)) {
           if (!handlers[action] || !matches(event, bindings)) continue;
+          event.preventDefault();
+          event.stopPropagation?.();
+          event.stopImmediatePropagation?.();
           const handled = handlers[action](event);
           if (handled === false) continue;
-          event.preventDefault();
           return;
         }
       };
 
-      document.addEventListener('keydown', onKeyDown);
-      return () => document.removeEventListener('keydown', onKeyDown);
+      document.addEventListener('keydown', onKeyDown, capture);
+      return () => document.removeEventListener('keydown', onKeyDown, capture);
     },
   };
 })(window.QNC);

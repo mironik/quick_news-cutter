@@ -1,6 +1,6 @@
 use axum::{
     extract::{Path, Query, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
     Json, Router,
@@ -8,13 +8,18 @@ use axum::{
 use serde_json::{json, Value};
 
 use crate::app_state::AppState;
-use crate::filmstrip::{frame_path_for_index, frame_path_for_seek, get_filmstrip};
+use crate::filmstrip::{
+    frame_path_for_index, frame_path_for_seek, get_filmstrip, list_frames_for_clip,
+    sync_filmstrip_from_disk,
+};
 use crate::ingest::thumb::extract_poster_jpeg_at_seek;
 use crate::media_pool::db::{add_virtual_shot, list_virtual_shots};
-use crate::media_pool::virtual_shots::{cover_path_for_shot, delete_virtual_shot};
 use crate::media_pool::ingest_db::proxy_path_for_clip;
-use crate::media_pool::store::{list_clips_enriched, mark_filmstrip_building};
+use crate::media_pool::store::{
+    list_clips_enriched, list_incremental_updates, mark_displayed_clips, mark_filmstrip_building,
+};
 use crate::media_pool::transcripts::{get_transcript, save_transcript};
+use crate::media_pool::virtual_shots::{cover_path_for_shot, delete_virtual_shot};
 use crate::media_pool::workflow::{get_workflow, patch_workflow};
 
 #[derive(serde::Deserialize)]
@@ -37,7 +42,7 @@ struct ThumbQuery {
     clip_id: String,
     #[serde(default)]
     seek: f64,
-    #[serde(default)]
+    #[serde(default = "default_frame_index")]
     frame_index: i64,
     /// Accepted for API compatibility; thumbnails currently use fixed 112x64 sizing until resize support is implemented.
     #[serde(default)]
@@ -57,6 +62,28 @@ struct TimelineBuildBody {
 
 fn default_frames() -> u32 {
     10
+}
+
+fn default_frame_index() -> i64 {
+    -1
+}
+
+fn url_encode(raw: &str) -> String {
+    raw.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[derive(serde::Deserialize)]
+struct FilmstripQuery {
+    #[serde(default)]
+    project_id: String,
+    clip_id: String,
 }
 
 const MAX_TIMELINE_FRAMES: u32 = 24;
@@ -103,11 +130,13 @@ struct TranscriptQuery {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/media-pool/clips", get(api_clips))
+        .route("/api/media-pool/updates", get(api_updates))
         .route("/api/media-pool/workflow", post(api_workflow_patch))
         .route("/api/media-pool/transcript", get(api_transcript_get))
         .route("/api/media-pool/transcript", post(api_transcript_save))
         .route("/api/media-pool/media", get(api_media))
         .route("/api/media-pool/thumbnail", get(api_thumbnail))
+        .route("/api/media-pool/filmstrip", get(api_filmstrip))
         .route("/api/media-pool/timeline/build", post(api_timeline_build))
         .route("/api/media-pool/virtual-shot", post(api_virtual_shot))
         .route(
@@ -120,21 +149,85 @@ pub fn router() -> Router<AppState> {
         )
 }
 
+async fn api_filmstrip(
+    State(app): State<AppState>,
+    Query(q): Query<FilmstripQuery>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &q.project_id)?;
+    let clip_id = q.clip_id.trim();
+    if clip_id.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "clip_id je prazan".into()));
+    }
+    let duration_hint = get_filmstrip(&app.project.paths, &pid, clip_id)
+        .and_then(|v| v.get("duration_sec").and_then(|d| d.as_f64()))
+        .unwrap_or(0.0);
+    let _ = sync_filmstrip_from_disk(&app.project.paths, &pid, clip_id, duration_hint);
+    let filmstrip = get_filmstrip(&app.project.paths, &pid, clip_id).unwrap_or(json!({
+        "clip_id": clip_id,
+        "status": "missing",
+        "duration_sec": 0,
+        "frame_count": 0,
+        "error": "",
+    }));
+    let frames = list_frames_for_clip(&app.project.paths, &pid, clip_id)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|frame| {
+            let index = frame.get("index").and_then(|v| v.as_i64()).unwrap_or(0);
+            json!({
+                "index": index,
+                "seek_sec": frame.get("seek_sec").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                "url": format!(
+                    "/api/media-pool/thumbnail?clip_id={}&frame_index={}&project_id={}",
+                    url_encode(clip_id),
+                    index,
+                    url_encode(&pid)
+                ),
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(Json(json!({
+        "project_id": pid,
+        "clip_id": clip_id,
+        "filmstrip": filmstrip,
+        "frames": frames,
+    })))
+}
+
 async fn api_clips(
     State(app): State<AppState>,
     Query(q): Query<ProjectQuery>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let pid = resolve_project_id(&app, &q.project_id)?;
     let data = list_clips_enriched(&app.project.paths, &pid).map_err(internal)?;
+    let clips = data.get("clips").cloned().unwrap_or(json!([]));
+    if let Some(arr) = clips.as_array() {
+        mark_displayed_clips(&app.project.paths, &pid, arr).map_err(internal)?;
+    }
     let virtual_shots = list_virtual_shots(&app.project.paths, &pid).map_err(internal)?;
     let workflow = get_workflow(&app.project.paths, &pid).map_err(internal)?;
     Ok(Json(json!({
         "project_id": pid,
-        "clips": data.get("clips").cloned().unwrap_or(json!([])),
+        "clips": clips,
         "summary": data.get("summary").cloned().unwrap_or(json!({})),
         "virtual_shots": virtual_shots,
         "workflow": workflow,
     })))
+}
+
+async fn api_updates(
+    State(app): State<AppState>,
+    Query(q): Query<ProjectQuery>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &q.project_id)?;
+    let mut updates = list_incremental_updates(&app.project.paths, &pid).map_err(internal)?;
+    let virtual_shots = list_virtual_shots(&app.project.paths, &pid).map_err(internal)?;
+    let workflow = get_workflow(&app.project.paths, &pid).map_err(internal)?;
+    if let Some(obj) = updates.as_object_mut() {
+        obj.insert("virtual_shots".into(), json!(virtual_shots));
+        obj.insert("workflow".into(), workflow);
+    }
+    Ok(Json(updates))
 }
 
 async fn api_workflow_patch(
@@ -208,6 +301,7 @@ async fn api_transcript_save(
 async fn api_media(
     State(app): State<AppState>,
     Query(q): Query<ClipMediaQuery>,
+    headers: HeaderMap,
 ) -> Result<Response, (StatusCode, String)> {
     let pid = resolve_project_id(&app, &q.project_id)?;
     let clip_id = q.clip_id.trim();
@@ -217,7 +311,7 @@ async fn api_media(
     let path = proxy_path_for_clip(&app.project.paths, &pid, clip_id)
         .filter(|p| p.is_file())
         .ok_or((StatusCode::NOT_FOUND, format!("nema medija za '{clip_id}'")))?;
-    serve_file(path).await
+    serve_file(path, headers.get(header::RANGE)).await
 }
 
 async fn api_thumbnail(
@@ -233,11 +327,11 @@ async fn api_thumbnail(
     let seek = if q.seek > 0.0 { q.seek } else { 0.5 };
     if q.frame_index >= 0 {
         if let Some(path) = frame_path_for_index(&app.project.paths, &pid, clip_id, q.frame_index) {
-            return serve_file(path).await;
+            return serve_file(path, None).await;
         }
     }
     if let Some(path) = frame_path_for_seek(&app.project.paths, &pid, clip_id, seek) {
-        return serve_file(path).await;
+        return serve_file(path, None).await;
     }
     let proxy = proxy_path_for_clip(&app.project.paths, &pid, clip_id)
         .filter(|p| p.is_file())
@@ -248,7 +342,7 @@ async fn api_thumbnail(
         (seek * 1000.0) as i64
     ));
     extract_poster_jpeg_at_seek(&proxy, &tmp, seek).map_err(internal)?;
-    serve_file(tmp).await
+    serve_file(tmp, None).await
 }
 
 async fn api_timeline_build(
@@ -343,8 +437,11 @@ async fn api_virtual_shot_thumb(
     }
     let path = cover_path_for_shot(&app.project.paths, &pid, sid, &q.kind)
         .map_err(internal)?
-        .ok_or((StatusCode::NOT_FOUND, "Virtualni kadar nije pronađen".into()))?;
-    serve_file(path).await
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "Virtualni kadar nije pronađen".into(),
+        ))?;
+    serve_file(path, None).await
 }
 
 async fn api_virtual_shot_delete(
@@ -381,19 +478,98 @@ fn internal(e: String) -> (StatusCode, String) {
     (StatusCode::INTERNAL_SERVER_ERROR, e)
 }
 
-async fn serve_file(path: std::path::PathBuf) -> Result<Response, (StatusCode, String)> {
+async fn serve_file(
+    path: std::path::PathBuf,
+    range: Option<&header::HeaderValue>,
+) -> Result<Response, (StatusCode, String)> {
+    let meta = tokio::fs::metadata(&path)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+    let size = meta.len();
+    let media_type = match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("mp4") | Some("m4v") => "video/mp4",
+        Some("mov") => "video/quicktime",
+        Some("webm") => "video/webm",
+        Some("mkv") => "video/x-matroska",
+        Some("avi") => "video/x-msvideo",
+        Some("mts") | Some("m2ts") => "video/MP2T",
+        Some("mxf") => "application/mxf",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("png") => "image/png",
+        _ => "application/octet-stream",
+    };
+    if let Some((start, end)) = parse_range_header(range, size) {
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+        let mut file = tokio::fs::File::open(&path)
+            .await
+            .map_err(|e| internal(e.to_string()))?;
+        file.seek(std::io::SeekFrom::Start(start))
+            .await
+            .map_err(|e| internal(e.to_string()))?;
+        let len = end.saturating_sub(start).saturating_add(1);
+        let mut data = vec![0_u8; len as usize];
+        file.read_exact(&mut data)
+            .await
+            .map_err(|e| internal(e.to_string()))?;
+        return Ok((
+            StatusCode::PARTIAL_CONTENT,
+            [
+                (header::CONTENT_TYPE, media_type.to_string()),
+                (header::ACCEPT_RANGES, "bytes".to_string()),
+                (header::CONTENT_LENGTH, len.to_string()),
+                (header::CONTENT_RANGE, format!("bytes {start}-{end}/{size}")),
+            ],
+            data,
+        )
+            .into_response());
+    }
     let data = tokio::fs::read(&path)
         .await
         .map_err(|e| internal(e.to_string()))?;
-    let media_type = if path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.eq_ignore_ascii_case("mp4"))
-        .unwrap_or(false)
-    {
-        "video/mp4"
+    Ok((
+        [
+            (header::CONTENT_TYPE, media_type.to_string()),
+            (header::ACCEPT_RANGES, "bytes".to_string()),
+            (header::CONTENT_LENGTH, size.to_string()),
+        ],
+        data,
+    )
+        .into_response())
+}
+
+fn parse_range_header(range: Option<&header::HeaderValue>, size: u64) -> Option<(u64, u64)> {
+    if size == 0 {
+        return None;
+    }
+    let raw = range?.to_str().ok()?.trim();
+    let spec = raw.strip_prefix("bytes=")?;
+    let first = spec.split(',').next()?.trim();
+    let (start_raw, end_raw) = first.split_once('-')?;
+    if start_raw.is_empty() {
+        let suffix = end_raw.parse::<u64>().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        let len = suffix.min(size);
+        return Some((size - len, size - 1));
+    }
+    let start = start_raw.parse::<u64>().ok()?;
+    if start >= size {
+        return None;
+    }
+    let end = if end_raw.is_empty() {
+        size - 1
     } else {
-        "image/jpeg"
+        end_raw.parse::<u64>().ok()?.min(size - 1)
     };
-    Ok(([(header::CONTENT_TYPE, media_type)], data).into_response())
+    if end < start {
+        return None;
+    }
+    Some((start, end))
 }

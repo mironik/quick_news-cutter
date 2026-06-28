@@ -17,17 +17,56 @@ window.QNC = window.QNC || {};
     return Promise.resolve();
   }
 
+  function ensurePlayButton(panel) {
+    if (!panel || panel.querySelector('[data-action="play-toggle"]')) return;
+    const group = panel.querySelector('.story-toolbar-actions');
+    if (!group) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'qnc-ui-button story-toolbar-play';
+    btn.dataset.action = 'play-toggle';
+    btn.title = 'Play / Pauza (Space)';
+    btn.textContent = 'Play';
+    group.insertBefore(btn, group.firstChild);
+  }
+
+  function ensureCreateButtons(panel) {
+    if (!panel || panel.querySelector('[data-action="create-part"]')) return;
+    const title = panel.querySelector('.tab-title');
+    const group = document.createElement('div');
+    group.className = 'story-toolbar-actions';
+    group.setAttribute('aria-label', 'Story segmenti');
+    group.innerHTML =
+      '<button type="button" class="qnc-ui-button" data-action="create-part" data-kind="tonovi" title="">—</button>' +
+      '<button type="button" class="qnc-ui-button qnc-ui-button-quiet" data-action="create-part" data-kind="offovi" title="">—</button>';
+    if (title?.nextSibling) title.parentNode.insertBefore(group, title.nextSibling);
+    else panel.insertBefore(group, panel.firstChild);
+  }
+
   function mount(root, options) {
     const panel = panelRoot(root);
     if (!panel || panel.dataset.qncComponentMounted === '1') return panel;
     panel.dataset.qncComponentMounted = '1';
+    ensureCreateButtons(panel);
+    ensurePlayButton(panel);
     const pluginId = options?.pluginId || panel.dataset.hostPluginId || 'story';
     panel.dataset.hostPluginId = pluginId;
     panel.addEventListener('click', (ev) => {
-      const btn = ev.target.closest?.('[data-action="refresh"]');
+      const btn = ev.target.closest?.('[data-action]');
       if (!btn || btn.disabled) return;
+      const action = btn.dataset.action || '';
       ev.preventDefault();
-      emit(pluginId, 'story.refresh', {});
+      if (action === 'refresh') {
+        emit(pluginId, 'story.refresh', {});
+        return;
+      }
+      if (action === 'play-toggle') {
+        emit(pluginId, 'story.play_toggle', {});
+        return;
+      }
+      if (action === 'create-part') {
+        emit(pluginId, 'story.part.create', { kind: btn.dataset.kind || 'tonovi' });
+      }
     });
     return panel;
   }
@@ -36,6 +75,8 @@ window.QNC = window.QNC || {};
     const panel = panelRoot(root);
     if (!panel) return;
     if (panel.dataset.qncComponentMounted !== '1') mount(panel, options);
+    ensureCreateButtons(panel);
+    ensurePlayButton(panel);
     const m = data || {};
     const shots = Array.isArray(m.virtual_shots) ? m.virtual_shots.length : 0;
     const shotEl = panel.querySelector('[data-qnc-slot="shot-count"]');
@@ -56,7 +97,42 @@ window.QNC = window.QNC || {};
         draftEl.className = 'story-draft-status muted';
       }
     }
-    panel.querySelector('[data-action="refresh"]')?.toggleAttribute('disabled', !!m.busy);
+    panel.querySelectorAll('[data-action]').forEach((btn) => {
+      const action = btn.dataset.action || '';
+      const isPlay = action === 'play-toggle';
+      const isCreate = action === 'create-part';
+      const isRefresh = action === 'refresh';
+      const disabled =
+        (isPlay && (!!m.busy || m.can_play === false)) ||
+        (!isPlay && !isCreate && !isRefresh && !!m.busy);
+      btn.toggleAttribute('disabled', disabled);
+    });
+    const playBtn = panel.querySelector('[data-action="play-toggle"]');
+    if (playBtn) {
+      const playing = !!m.playing && !m.paused;
+      const paused = !!m.playing && !!m.paused;
+      const playKey = String(m.play_shortcut_label || '').trim();
+      const playLabel = String(m.play_action_label || 'Play / Pauza').trim();
+      playBtn.textContent = playing ? 'Pauza' : paused ? 'Nastavi' : 'Play';
+      playBtn.title = playLabel + (playKey ? ' (' + playKey + ')' : '');
+      playBtn.classList.toggle('is-playing', playing);
+      playBtn.classList.toggle('is-paused', paused);
+      playBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+    }
+    const tonBtn = panel.querySelector('[data-action="create-part"][data-kind="tonovi"]');
+    if (tonBtn) {
+      const key = String(m.ton_segment_shortcut_label || '—').trim() || '—';
+      const label = String(m.ton_segment_action_label || '').trim();
+      tonBtn.textContent = key;
+      tonBtn.title = label || key;
+    }
+    const offBtn = panel.querySelector('[data-action="create-part"][data-kind="offovi"]');
+    if (offBtn) {
+      const key = String(m.off_segment_shortcut_label || '—').trim() || '—';
+      const label = String(m.off_segment_action_label || '').trim();
+      offBtn.textContent = key;
+      offBtn.title = label || key;
+    }
   }
 
   QNC.components.register(PANEL_ID, { mount, update });

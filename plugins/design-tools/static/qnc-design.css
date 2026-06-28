@@ -1,5 +1,6 @@
 /* Design add-on — samostalan modul (plugins/design-tools). */
 @import url('story-segment-design.css');
+@import url('main-timeline-design.css?v=57');
 @import url('project-list-design.css');
 @import url('project-template-settings-design.css');
 @import url('ingest-proxy-workspace-design.css');

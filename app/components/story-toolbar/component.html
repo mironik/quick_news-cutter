@@ -1,5 +1,10 @@
 <header class="qnc-component story-toolbar select-bar" data-qnc-panel="story-toolbar">
   <h2 class="tab-title">Story</h2>
+  <div class="story-toolbar-actions" aria-label="Story segmenti">
+    <button type="button" class="qnc-ui-button story-toolbar-play" data-action="play-toggle" title="">Play</button>
+    <button type="button" class="qnc-ui-button" data-action="create-part" data-kind="tonovi" title="">—</button>
+    <button type="button" class="qnc-ui-button qnc-ui-button-quiet" data-action="create-part" data-kind="offovi" title="">—</button>
+  </div>
   <span class="story-shots-count muted" data-qnc-slot="shot-count">0 kadrova</span>
   <span class="story-draft-status muted" data-qnc-slot="draft-status">Radna verzija</span>
   <button type="button" class="qnc-ui-button qnc-ui-button-quiet" data-action="refresh">Osvježi</button>

@@ -10,11 +10,16 @@ use tracing::{info, warn};
 
 use crate::filmstrip::FilmstripWorker;
 use crate::media::{import_source_path, is_breaking_news, proxy_policy_copy};
-use crate::media_pool::sync_pool_from_ingest_db;
-use crate::project::db::{ensure_project_dirs, project_settings_snapshot, ProjectPaths};
+use crate::project::db::{
+    ensure_project_dirs, open_global, project_settings_snapshot, ProjectPaths,
+};
+use crate::project::list_project_ids;
 
 use super::asset_row::IngestAssetRow;
-use super::db::{ingest_asset_meta, open_ingest, thumbnail_path};
+use super::db::{
+    ingest_asset_meta, mark_ingest_job_done, mark_ingest_job_error, mark_ingest_job_processing,
+    open_ingest, queue_ingest_job, reset_processing_ingest_jobs, thumbnail_path,
+};
 use super::store::{reconcile_thumbnail_rows, row_import_error};
 
 #[derive(Clone)]
@@ -72,6 +77,31 @@ impl ImportWorker {
             .lock()
             .expect("import queue")
             .insert(pid.to_string());
+    }
+
+    pub fn enqueue_recoverable_projects(&self) -> Result<usize, String> {
+        let global = open_global(&self.paths).map_err(|e| e.to_string())?;
+        let mut queued = 0usize;
+        for project_id in list_project_ids(&global).map_err(|e| e.to_string())? {
+            if self.is_blocked(&project_id) {
+                continue;
+            }
+            let conn = open_ingest(&self.paths, &project_id).map_err(|e| e.to_string())?;
+            reset_processing_ingest_jobs(&conn).map_err(|e| e.to_string())?;
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM ingest_assets
+                     WHERE import_status IN ('queued', 'processing')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            if count > 0 {
+                self.enqueue(&project_id);
+                queued += 1;
+            }
+        }
+        Ok(queued)
     }
 
     pub fn spawn(self: Arc<Self>) {
@@ -148,6 +178,10 @@ impl ImportWorker {
                 params![row.source_id, row.clip_id],
             )
             .map_err(|e| e.to_string())?;
+            queue_ingest_job(&conn, "import", &row.source_id, &row.clip_id)
+                .map_err(|e| e.to_string())?;
+            mark_ingest_job_processing(&conn, "import", &row.source_id, &row.clip_id)
+                .map_err(|e| e.to_string())?;
 
             let meta = ingest_asset_meta(&row.meta_input_without_project_proxy());
             let result = if breaking {
@@ -213,15 +247,16 @@ impl ImportWorker {
                             FILMSTRIP_FRAMES,
                         );
                     }
+                    mark_ingest_job_done(&conn, "import", &row.source_id, &row.clip_id)
+                        .map_err(|e| e.to_string())?;
                 }
                 Err(err) => {
                     row_import_error(&conn, &row.source_id, &row.clip_id, &err)
                         .map_err(|e| e.to_string())?;
+                    mark_ingest_job_error(&conn, "import", &row.source_id, &row.clip_id, &err)
+                        .map_err(|e| e.to_string())?;
                 }
             }
-        }
-        if done > 0 {
-            sync_pool_from_ingest_db(&self.paths, project_id).ok();
         }
         Ok(done)
     }

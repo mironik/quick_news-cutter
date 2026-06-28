@@ -71,6 +71,13 @@ pub fn list_projects(conn: &Connection) -> rusqlite::Result<Vec<Value>> {
     rows.collect()
 }
 
+pub fn list_project_ids(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    ensure_project_store(conn)?;
+    let mut stmt = conn.prepare("SELECT project_id FROM projects ORDER BY project_id")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    rows.collect()
+}
+
 pub fn upsert_project_meta(
     conn: &Connection,
     project_id: &str,

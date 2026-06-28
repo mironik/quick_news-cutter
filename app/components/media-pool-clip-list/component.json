@@ -1,6 +1,6 @@
 {
   "component_id": "media-pool-clip-list",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "kind": "panel",
-  "description": "Media pool scrollable clip rows with inline filmstrip (Jetson parity)."
+  "description": "Media pool scrollable clip rows; timeline slots are controlled by the plugin orchestrator."
 }

@@ -1,0 +1,31 @@
+{
+  "component_id": "story-wrap-timeline",
+  "global_id": "story-wrap-timeline",
+  "version": "1.0.1",
+  "source_plugin_id": "story",
+  "kind": "panel",
+  "description": "Wrap timeline — all story segments flow as proportional blocks, wrapping to next row like text.",
+  "embeddable": true,
+  "portable": false,
+  "path": "/app/components/story-wrap-timeline/component.html",
+  "variants": {},
+  "assets": {
+    "css": ["/app/components/story-wrap-timeline/component.css"],
+    "js": ["/app/components/story-wrap-timeline/component.js"]
+  },
+  "package": "/app/components/story-wrap-timeline",
+  "contract": {
+    "version": 1,
+    "inputs": ["segments", "global_playhead_sec", "total_sec", "row_duration_sec", "playing"],
+    "slots": [],
+    "events": [
+      { "action": "swt.seek", "payload": { "part_id": "string", "seconds": "number", "ratio": "number" } },
+      { "action": "swt.part.select", "payload": { "part_id": "string" } },
+      { "action": "swt.part.delete", "payload": { "part_id": "string" } }
+    ],
+    "backend_actions": [],
+    "requires": ["QNC.componentBus"],
+    "requires_components": [],
+    "owns_state": false
+  }
+}

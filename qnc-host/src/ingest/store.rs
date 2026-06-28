@@ -10,8 +10,9 @@ use crate::media::{
 use crate::project::db::{project_display_name, project_settings_snapshot, ProjectPaths};
 
 use super::db::{
-    ensure_ingest_dirs, get_meta, open_ingest, poster_exists, set_meta, set_thumb_status,
-    thumbnail_path, thumbnail_url,
+    ensure_ingest_dirs, get_meta, mark_ingest_job_done, mark_ingest_job_error,
+    mark_ingest_job_processing, open_ingest, poster_exists, queue_ingest_job, set_meta,
+    set_thumb_status, thumbnail_path, thumbnail_url,
 };
 use super::scanner;
 use super::thumb_process::{apply_card_poster_copy, copy_thumbs_from_card, CardThumbCopyResult};
@@ -175,6 +176,8 @@ pub fn discover(
     } else {
         source_id.trim().to_string()
     };
+    queue_ingest_job(&conn, "discover", &sid, "_")?;
+    mark_ingest_job_processing(&conn, "discover", &sid, "_")?;
     let browse_root = scan_root_for_active_source(paths, project_id, &conn);
     let inventory = scanner::scan_inventory(&browse_root);
     set_meta(
@@ -200,8 +203,13 @@ pub fn discover(
         &sid,
         &inventory.media_files,
         &inventory.thumb_files,
-    )?;
-    purge_non_video_clips(&conn, &sid)?;
+    )
+    .inspect_err(|e| {
+        let _ = mark_ingest_job_error(&conn, "discover", &sid, "_", &e.to_string());
+    })?;
+    purge_non_video_clips(&conn, &sid).inspect_err(|e| {
+        let _ = mark_ingest_job_error(&conn, "discover", &sid, "_", &e.to_string());
+    })?;
     if count > 0 {
         conn.execute(
             "UPDATE ingest_assets SET selected = 1 WHERE source_id = ?1",
@@ -216,6 +224,7 @@ pub fn discover(
             no_thumb_clip_ids: Vec::new(),
         }
     });
+    mark_ingest_job_done(&conn, "discover", &sid, "_")?;
 
     Ok(json!({
         "status": "ok",
@@ -377,6 +386,7 @@ pub fn load_state(paths: &ProjectPaths, project_id: &str) -> rusqlite::Result<Va
                 .map(str::to_string)
         })
         .collect();
+    let jobs = list_ingest_jobs(&conn)?;
     Ok(json!({
         "status": "ok",
         "project_id": pid,
@@ -387,8 +397,35 @@ pub fn load_state(paths: &ProjectPaths, project_id: &str) -> rusqlite::Result<Va
         "card_root": card_root,
         "sources": list_sources(paths, &pid)?,
         "clips": clips,
+        "jobs": jobs,
         "selected_clip_ids": selected,
     }))
+}
+
+fn list_ingest_jobs(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT job_id, job_type, source_id, clip_id, status, error, attempts,
+                queued_at, started_at, finished_at, updated_at
+         FROM ingest_jobs
+         ORDER BY updated_at DESC, queued_at DESC
+         LIMIT 100",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(json!({
+            "job_id": row.get::<_, String>(0)?,
+            "job_type": row.get::<_, String>(1)?,
+            "source_id": row.get::<_, String>(2)?,
+            "clip_id": row.get::<_, String>(3)?,
+            "status": row.get::<_, String>(4)?,
+            "error": row.get::<_, String>(5)?,
+            "attempts": row.get::<_, i64>(6)?,
+            "queued_at": row.get::<_, Option<String>>(7)?,
+            "started_at": row.get::<_, Option<String>>(8)?,
+            "finished_at": row.get::<_, Option<String>>(9)?,
+            "updated_at": row.get::<_, Option<String>>(10)?,
+        }))
+    })?;
+    rows.collect()
 }
 
 pub fn set_browse_path(
@@ -702,6 +739,7 @@ pub fn queue_import(
             "UPDATE ingest_assets SET import_status = 'queued' WHERE source_id = ?1 AND clip_id = ?2",
             params![active_source, clip_id],
         )?;
+        queue_ingest_job(&conn, "import", &active_source, clip_id)?;
     }
     Ok(json!({ "status": "ok", "queued": ids.len() }))
 }

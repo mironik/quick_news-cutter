@@ -200,11 +200,6 @@ window.QNC = window.QNC || {};
     try {
       await writeAndReload(ctx, 'ingest.import', { clip_ids: ids });
       ctx.setStatus('Uvoz pokrenut u pozadini (' + ids.length + ' klipova).', 'ok');
-      QNC.bus?.emit?.('ingest:import-queued', {
-        project_id: ctx.projectId || QNC.getProjectId?.() || '',
-        clip_ids: ids,
-        count: ids.length,
-      });
       QNC.switchTab?.('pool');
     } catch (e) {
       ctx.setStatus('Uvoz: ' + e.message, 'err');

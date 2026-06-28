@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
-use crate::project::db::{open_project, ProjectPaths};
+use crate::project::db::{now_str, open_project, ProjectPaths};
 
 pub fn ingest_dir(paths: &ProjectPaths, project_id: &str) -> PathBuf {
     paths.project_dir(project_id).join("ingest")
@@ -55,11 +55,164 @@ fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             metadata_json TEXT NOT NULL DEFAULT '{}',
             PRIMARY KEY (source_id, clip_id)
         );
+        CREATE TABLE IF NOT EXISTS ingest_jobs (
+            job_id TEXT PRIMARY KEY,
+            job_type TEXT NOT NULL,
+            source_id TEXT NOT NULL DEFAULT '',
+            clip_id TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'queued',
+            error TEXT NOT NULL DEFAULT '',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            queued_at TEXT,
+            started_at TEXT,
+            finished_at TEXT,
+            updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_ingest_jobs_status ON ingest_jobs(job_type, status);
+        CREATE INDEX IF NOT EXISTS idx_ingest_jobs_clip ON ingest_jobs(job_type, source_id, clip_id);
         ",
     )?;
     migrate_thumb_columns(conn)?;
     migrate_ingest_metadata_columns(conn)?;
     Ok(())
+}
+
+pub fn ingest_job_id(job_type: &str, source_id: &str, clip_id: &str) -> String {
+    format!(
+        "{}:{}:{}",
+        safe_job_part(job_type),
+        safe_job_part(source_id),
+        safe_job_part(clip_id)
+    )
+}
+
+fn safe_job_part(raw: &str) -> String {
+    let mut out: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if out.is_empty() {
+        out = "_".into();
+    }
+    out
+}
+
+pub fn queue_ingest_job(
+    conn: &Connection,
+    job_type: &str,
+    source_id: &str,
+    clip_id: &str,
+) -> rusqlite::Result<()> {
+    let now = now_str();
+    let job_id = ingest_job_id(job_type, source_id, clip_id);
+    conn.execute(
+        "INSERT INTO ingest_jobs
+            (job_id, job_type, source_id, clip_id, status, error, attempts, queued_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, 'queued', '', 0, ?5, ?5)
+         ON CONFLICT(job_id) DO UPDATE SET
+            status = 'queued',
+            error = '',
+            queued_at = excluded.queued_at,
+            started_at = NULL,
+            finished_at = NULL,
+            updated_at = excluded.updated_at",
+        params![
+            job_id,
+            job_type.trim(),
+            source_id.trim(),
+            clip_id.trim(),
+            now
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn mark_ingest_job_processing(
+    conn: &Connection,
+    job_type: &str,
+    source_id: &str,
+    clip_id: &str,
+) -> rusqlite::Result<()> {
+    let now = now_str();
+    let job_id = ingest_job_id(job_type, source_id, clip_id);
+    conn.execute(
+        "INSERT INTO ingest_jobs
+            (job_id, job_type, source_id, clip_id, status, error, attempts, queued_at, started_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, 'processing', '', 1, ?5, ?5, ?5)
+         ON CONFLICT(job_id) DO UPDATE SET
+            status = 'processing',
+            error = '',
+            attempts = attempts + 1,
+            started_at = excluded.started_at,
+            updated_at = excluded.updated_at",
+        params![job_id, job_type.trim(), source_id.trim(), clip_id.trim(), now],
+    )?;
+    Ok(())
+}
+
+pub fn mark_ingest_job_done(
+    conn: &Connection,
+    job_type: &str,
+    source_id: &str,
+    clip_id: &str,
+) -> rusqlite::Result<()> {
+    let now = now_str();
+    let job_id = ingest_job_id(job_type, source_id, clip_id);
+    conn.execute(
+        "INSERT INTO ingest_jobs
+            (job_id, job_type, source_id, clip_id, status, error, attempts, queued_at, finished_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, 'done', '', 0, ?5, ?5, ?5)
+         ON CONFLICT(job_id) DO UPDATE SET
+            status = 'done',
+            error = '',
+            finished_at = excluded.finished_at,
+            updated_at = excluded.updated_at",
+        params![job_id, job_type.trim(), source_id.trim(), clip_id.trim(), now],
+    )?;
+    Ok(())
+}
+
+pub fn mark_ingest_job_error(
+    conn: &Connection,
+    job_type: &str,
+    source_id: &str,
+    clip_id: &str,
+    error: &str,
+) -> rusqlite::Result<()> {
+    let now = now_str();
+    let job_id = ingest_job_id(job_type, source_id, clip_id);
+    let msg = if error.len() > 240 {
+        format!("{}...", error.chars().take(240).collect::<String>())
+    } else {
+        error.to_string()
+    };
+    conn.execute(
+        "INSERT INTO ingest_jobs
+            (job_id, job_type, source_id, clip_id, status, error, attempts, queued_at, finished_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, 'error', ?5, 0, ?6, ?6, ?6)
+         ON CONFLICT(job_id) DO UPDATE SET
+            status = 'error',
+            error = excluded.error,
+            finished_at = excluded.finished_at,
+            updated_at = excluded.updated_at",
+        params![job_id, job_type.trim(), source_id.trim(), clip_id.trim(), msg, now],
+    )?;
+    Ok(())
+}
+
+pub fn reset_processing_ingest_jobs(conn: &Connection) -> rusqlite::Result<usize> {
+    let changed = conn.execute(
+        "UPDATE ingest_jobs SET status = 'queued', updated_at = ?1 WHERE status = 'processing'",
+        params![now_str()],
+    )?;
+    Ok(changed)
 }
 
 fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
@@ -351,4 +504,43 @@ pub fn copy_card_image_to_poster(src: &Path, dest: &Path) -> std::io::Result<()>
     }
     fs::copy(src, dest)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_paths(base: &Path) -> ProjectPaths {
+        ProjectPaths {
+            data_dir: base.join("data"),
+            projects_root: base.join("projects"),
+            seed_path: base.join("seed.json"),
+        }
+    }
+
+    #[test]
+    fn ingest_job_requeue_resets_done_status() {
+        let base =
+            std::env::temp_dir().join(format!("qnc_ingest_jobs_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let paths = test_paths(&base);
+        let conn = open_ingest(&paths, "job_proj").unwrap();
+
+        queue_ingest_job(&conn, "import", "local", "clip_a").unwrap();
+        mark_ingest_job_processing(&conn, "import", "local", "clip_a").unwrap();
+        mark_ingest_job_done(&conn, "import", "local", "clip_a").unwrap();
+        queue_ingest_job(&conn, "import", "local", "clip_a").unwrap();
+
+        let status: String = conn
+            .query_row(
+                "SELECT status FROM ingest_jobs WHERE job_id = ?1",
+                params![ingest_job_id("import", "local", "clip_a")],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "queued");
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }

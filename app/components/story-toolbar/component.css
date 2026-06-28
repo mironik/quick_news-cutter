@@ -11,6 +11,12 @@
   margin: 0;
 }
 
+.story-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .story-shots-count {
   font-size: 0.82rem;
   margin-left: auto;
@@ -21,6 +27,11 @@
   white-space: nowrap;
 }
 
-.story-draft-status.ok {
-  color: #b8b8b8;
+.story-toolbar-play.is-playing {
+  outline: 1px solid rgba(0, 120, 212, 0.55);
+  outline-offset: 1px;
+}
+
+.story-toolbar-play.is-paused {
+  color: #9cdcfe;
 }

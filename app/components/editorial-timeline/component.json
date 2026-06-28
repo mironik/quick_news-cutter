@@ -1,0 +1,29 @@
+{
+  "component_id": "editorial-timeline",
+  "global_id": "editorial-timeline",
+  "version": "1.1.7",
+  "source_plugin_id": "core",
+  "kind": "panel",
+  "description": "Shared filmstrip renderer.",
+  "embeddable": true,
+  "portable": true,
+  "path": "/app/components/editorial-timeline/component.html",
+  "variants": {},
+  "assets": {
+    "css": ["/app/components/editorial-timeline/component.css"],
+    "js": ["/app/components/editorial-timeline/component.js"]
+  },
+  "package": "/app/components/editorial-timeline",
+  "contract": {
+    "version": 1,
+    "inputs": ["frames", "playhead", "clip_id", "duration_sec", "fps"],
+    "slots": ["timeline"],
+    "events": [
+      { "action": "timeline.seek", "payload": { "clip_id": "string", "seconds": "number", "frame": "number", "tc": "string", "fps": "number" } }
+    ],
+    "backend_actions": [],
+    "requires": ["QNC.componentBus"],
+    "requires_components": [],
+    "owns_state": false
+  }
+}

@@ -1,0 +1,33 @@
+/* Story Wrap Timeline — wrapper koji drži sve segmente kao redove */
+
+[data-qnc-panel="story-wrap-timeline"] {
+  display: block;
+  width: 100%;
+}
+
+/* Svaki wrap red = jedan segment, puna širina */
+.qnc-swt-row {
+  display: block;
+  width: 100%;
+  border-top: 2px solid #111;
+}
+
+.qnc-swt-row:first-child {
+  border-top: none;
+}
+
+/* Labele (Audio 1, Video, Audio 2) samo na prvom redu */
+.qnc-swt-row:not(.qnc-swt-row-first) .main-timeline-track-label-left {
+  visibility: hidden;
+}
+
+/* Prazno stanje */
+.qnc-swt-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 80px;
+  color: #444;
+  font-size: 0.8rem;
+  font-family: ui-sans-serif, sans-serif;
+}

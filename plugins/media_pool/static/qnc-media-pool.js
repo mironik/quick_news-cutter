@@ -15,24 +15,30 @@ window.QNC = window.QNC || {};
   const THUMB_W = 112;
 
   function maxFilmstripFrames() {
-    return QNC.filmstrip?.DEFAULTS?.maxFrames || 24;
+    return 24;
   }
 
   const handles = {
     thumbRev: 0,
     pollTimer: null,
+    pollBusy: false,
     buildingTimeline: new Set(),
     transcribingClips: new Set(), // in-flight mutex only — not used for transcript UI status
     liveTranscriptClip: null,
+    liveSnapshot: null,
     lastPoolSignature: '',
     lastClips: [],
     importWatchUntil: 0,
     importWatchCount: 0,
+    playToggleBusy: false,
+    controlSeq: 0,
+    transportPositionClipId: '',
+    transportPositionSec: 0,
   };
 
   function snap(ctx) {
     const c = ctx || sdkCtx;
-    return (c && c.store?.get?.('media_pool.clips')) || {};
+    return handles.liveSnapshot || (c && c.store?.get?.('media_pool.clips')) || {};
   }
 
   function snapClips(ctx) {
@@ -76,11 +82,22 @@ window.QNC = window.QNC || {};
     return id || null;
   }
 
+  function wfPlayhead(ctx) {
+    const wf = snapWorkflow(ctx || sdkCtx);
+    return {
+      frame: Math.max(0, Number(wf.playhead_frame || 0)),
+      seconds: Math.max(0, Number(wf.playhead_sec || 0)),
+      tc: String(wf.playhead_tc || '00:00:00:00'),
+      fps: Number(wf.playhead_fps || 25) || 25,
+    };
+  }
+
   async function writeWorkflow(ctx, patch) {
     const activeCtx = ctx || sdkCtx;
     if (!activeCtx?.action) throw new Error('[Media Pool] SDK nije spreman');
     await activeCtx.action('workflow.patch', { project_id: poolProjectId(), ...(patch || {}) });
-    return activeCtx.store.reload('media_pool.clips');
+    const d = await activeCtx.store.reload('media_pool.clips');
+    return setPoolSnapshot(d);
   }
 
   function shotsForCurrentClip(ctx, allShots) {
@@ -116,6 +133,112 @@ window.QNC = window.QNC || {};
     return document.querySelector('#panel-pool [data-qnc-panel="media-pool-clip-list"]');
   }
 
+  function loadMainTimelineHtml() {
+    return fetch('/app/components/story-cut-part/component.html', { cache: 'no-store' })
+      .then((res) => {
+        if (!res.ok) throw new Error('main-timeline HTML nije ucitan');
+        return res.text();
+      })
+      .then((html) => String(html || '').trim());
+  }
+
+  function clipTimelineModel(clip, payload) {
+    const duration = Math.max(0, clipDuration(clip));
+    const fps = fpsForClip(clip);
+    const current = payload.current_clip_id === clip.clip_id;
+    const markIn = current && payload.mark_in_sec != null && Number.isFinite(Number(payload.mark_in_sec))
+      ? Number(payload.mark_in_sec)
+      : null;
+    const markOut = current && payload.mark_out_sec != null && Number.isFinite(Number(payload.mark_out_sec))
+      ? Number(payload.mark_out_sec)
+      : null;
+    const savedRanges = (payload.virtual_shots || [])
+      .filter((shot) => String(shot.clip_id || '') === String(clip.clip_id || ''))
+      .map((shot) => {
+        const start = Math.max(0, Number(shot.in_seconds || 0));
+        const end = Math.max(start, Number(shot.out_seconds || start));
+        return {
+          id: shot.shot_id || shot.id || '',
+          kind: 'saved',
+          left_pct: duration > 0 ? (start / duration) * 100 : 0,
+          width_pct: duration > 0 ? ((end - start) / duration) * 100 : 0,
+          in_label: shot.in_tc || secondsToTc(start, fps),
+          out_label: shot.out_tc || secondsToTc(end, fps),
+        };
+      });
+    const activeRange =
+      markIn != null && markOut != null && markOut > markIn
+        ? [{
+            id: clip.clip_id + ':active-range',
+            kind: 'active',
+            left_pct: duration > 0 ? (markIn / duration) * 100 : 0,
+            width_pct: duration > 0 ? ((markOut - markIn) / duration) * 100 : 0,
+            in_label: secondsToTc(markIn, fps),
+            out_label: secondsToTc(markOut, fps),
+          }]
+        : [];
+    const pins = [];
+    if (markIn != null) {
+      pins.push({
+        id: clip.clip_id + ':in',
+        kind: 'in',
+        left_pct: duration > 0 ? (markIn / duration) * 100 : 0,
+        label: secondsToTc(markIn, fps),
+      });
+    }
+    if (markOut != null) {
+      pins.push({
+        id: clip.clip_id + ':out',
+        kind: 'out',
+        left_pct: duration > 0 ? (markOut / duration) * 100 : 0,
+        label: secondsToTc(markOut, fps),
+      });
+    }
+    return {
+      part_id: clip.clip_id || '',
+      project_id: payload.project_id || '',
+      clip_id: clip.clip_id || '',
+      in_seconds: 0,
+      out_seconds: duration,
+      duration_sec: duration,
+      fps,
+      mode: 'clip',
+      focused: current,
+      playing: current && !!payload.playing,
+      show_playhead: current,
+      playhead_ratio: current && duration > 0 ? Number(payload.playhead_sec || 0) / duration : 0,
+      tracks: { 'audio-1': 'on-visible', video: 'on-visible', 'audio-2': 'on-visible' },
+      filmstrip_frames: Array.isArray(clip.filmstrip_frames) ? clip.filmstrip_frames : [],
+      in_out_ranges: savedRanges.concat(activeRange),
+      timeline_pins: pins,
+      labels: {
+        empty: clip.name || clip.clip_id || 'Klip',
+        audio_1: 'A1 - Kostur',
+        audio_2: 'A2 - Audio iz klipa',
+      },
+    };
+  }
+
+  async function mountPoolTimelines(payload) {
+    const panel = clipListPanel();
+    const mainTimeline = QNC.components?.get?.('main-timeline');
+    if (!panel || !mainTimeline?.update) return;
+    const html = await loadMainTimelineHtml();
+    panel.querySelectorAll('.pool-main-timeline-host[data-clip-id]').forEach((host) => {
+      const clipId = String(host.dataset.clipId || '').trim();
+      const clip = (payload.clips || []).find((item) => String(item.clip_id || '') === clipId);
+      if (!clip) return;
+      let timeline = host.querySelector('[data-qnc-panel="main-timeline"]');
+      if (!timeline) {
+        host.innerHTML = html;
+        timeline = host.querySelector('[data-qnc-panel="main-timeline"]');
+      }
+      if (!timeline) return;
+      mainTimeline.mount?.(timeline, { pluginId: 'media_pool' });
+      mainTimeline.update(timeline, clipTimelineModel(clip, payload), { pluginId: 'media_pool' });
+    });
+  }
+
   function buildRowNotes() {
     const notes = {};
     handles.transcribingClips.forEach((id) => {
@@ -142,17 +265,43 @@ window.QNC = window.QNC || {};
       active_virtual_shot_id: wfActiveVirtualShotId(),
       mark_in_sec: wfMarkIn(),
       mark_out_sec: wfMarkOut(),
-      playhead_sec: player && currentId ? Number(player.currentTime || 0) : 0,
+      playhead_sec:
+        player && currentId && !player.paused
+          ? Number(player.currentTime || 0)
+          : wfPlayhead().seconds,
+      playhead_frame: wfPlayhead().frame,
+      playhead_tc: wfPlayhead().tc,
+      playhead_fps: wfPlayhead().fps,
       duration_sec:
         player && currentId && Number.isFinite(player.duration) ? Number(player.duration) : 0,
+      playing: !!(player && currentId && !player.paused),
     };
   }
 
   function syncClipRowPlayback() {
-    const panel = clipListPanel();
-    const api = QNC.components?.get?.('media-pool-clip-list');
-    if (!panel || !api?.updatePlayback) return;
-    api.updatePlayback(panel, clipListPayload(handles.lastClips || []), { pluginId: 'media_pool' });
+    const player = $('pool-player');
+    const clip = activePlayerClip();
+    const mainTimeline = QNC.components?.get?.('main-timeline');
+    if (!player || !clip || !mainTimeline?.updatePlayback) return;
+    const duration = Math.max(0, clipDuration(clip) || Number(player.duration || 0));
+    const host = clipListPanel()?.querySelector(
+      '.pool-main-timeline-host[data-clip-id="' + CSS.escape(clip.clip_id) + '"]'
+    );
+    const timeline = host?.querySelector?.('[data-qnc-panel="main-timeline"]');
+    if (!timeline) return;
+    mainTimeline.updatePlayback(timeline, {
+      playhead_ratio: duration > 0 ? Number(player.currentTime || 0) / duration : 0,
+      playing: !player.paused,
+      focused: true,
+      show_playhead: true,
+    }, { pluginId: 'media_pool' });
+  }
+
+  function setPoolSnapshot(d) {
+    if (d && typeof d === 'object') {
+      handles.liveSnapshot = d;
+    }
+    return d;
   }
 
   async function updateClipList(options) {
@@ -164,7 +313,9 @@ window.QNC = window.QNC || {};
       return false;
     }
     const prev = handles.lastClips || [];
-    await api.update(panel, clipListPayload(prev, opts.forceFull), { pluginId: 'media_pool' });
+    const payload = clipListPayload(prev, opts.forceFull);
+    await api.update(panel, payload, { pluginId: 'media_pool' });
+    await mountPoolTimelines(payload);
     handles.lastClips = snapClips().slice();
     updateUi();
     updatePlayerChrome();
@@ -172,13 +323,6 @@ window.QNC = window.QNC || {};
   }
 
   function thumbUrl(clipId, seek) {
-    if (QNC.filmstrip?.thumbUrl) {
-      return QNC.filmstrip.thumbUrl(clipId, seek, {
-        thumbRev: handles.thumbRev,
-        thumbW: THUMB_W,
-        projectId: poolProjectId(),
-      });
-    }
     return (
       '/api/media-pool/thumbnail?clip_id=' +
       encodeURIComponent(clipId) +
@@ -209,6 +353,7 @@ window.QNC = window.QNC || {};
     }
     const oldClips = snapClips(activeCtx);
     const d = await activeCtx.store.reload('media_pool.clips');
+    setPoolSnapshot(d);
     if (d.project_id && QNC.setActiveProjectId) QNC.setActiveProjectId(d.project_id);
     const signature = poolSnapshotSignature(d);
     if (signature === handles.lastPoolSignature) {
@@ -222,6 +367,82 @@ window.QNC = window.QNC || {};
     requestMissingTimelines();
     maybeEndImportWatch();
     return d;
+  }
+
+  function mergePoolUpdates(d) {
+    const oldClips = snapClips().slice();
+    const changed = Array.isArray(d?.clips) ? d.clips : [];
+    const removed = new Set((d?.removed_clip_ids || []).map(String).filter(Boolean));
+    if (!changed.length && !removed.size) {
+      if (d?.workflow || d?.virtual_shots || d?.summary) {
+        setPoolSnapshot({
+          ...(snap() || {}),
+          project_id: d?.project_id || snap().project_id || '',
+          clips: oldClips,
+          summary: d?.summary || snapSummary(),
+          virtual_shots: d?.virtual_shots || snapVirtualShots(),
+          workflow: d?.workflow || snapWorkflow(),
+        });
+      }
+      return false;
+    }
+
+    const byId = new Map();
+    oldClips.forEach((clip) => {
+      const id = String(clip?.clip_id || '').trim();
+      if (id && !removed.has(id)) byId.set(id, clip);
+    });
+    changed.forEach((clip) => {
+      const id = String(clip?.clip_id || '').trim();
+      if (id && !removed.has(id)) byId.set(id, clip);
+    });
+
+    const nextClips = [];
+    oldClips.forEach((clip) => {
+      const id = String(clip?.clip_id || '').trim();
+      if (id && byId.has(id)) {
+        nextClips.push(byId.get(id));
+        byId.delete(id);
+      }
+    });
+    changed.forEach((clip) => {
+      const id = String(clip?.clip_id || '').trim();
+      if (id && byId.has(id)) {
+        nextClips.push(byId.get(id));
+        byId.delete(id);
+      }
+    });
+
+    setPoolSnapshot({
+      ...(snap() || {}),
+      project_id: d?.project_id || snap().project_id || '',
+      clips: nextClips,
+      summary: d?.summary || snapSummary(),
+      virtual_shots: d?.virtual_shots || snapVirtualShots(),
+      workflow: d?.workflow || snapWorkflow(),
+    });
+    handles.lastPoolSignature = poolSnapshotSignature(handles.liveSnapshot);
+    handles.lastClips = oldClips;
+    return true;
+  }
+
+  async function pollPoolUpdates() {
+    if (handles.pollBusy) return;
+    handles.pollBusy = true;
+    try {
+      const pid = poolProjectId();
+      const q = pid ? '?project_id=' + encodeURIComponent(pid) + '&_=' + Date.now() : '?_=' + Date.now();
+      const d = await QNC.api('GET', '/api/media-pool/updates' + q);
+      if (!mergePoolUpdates(d)) {
+        maybeEndImportWatch();
+        return;
+      }
+      await updateClipList({ forceFull: false });
+      requestMissingTimelines();
+      maybeEndImportWatch();
+    } finally {
+      handles.pollBusy = false;
+    }
   }
 
   function clipNote(clipId, c) {
@@ -244,10 +465,6 @@ window.QNC = window.QNC || {};
     'pool-virtual-shots': 'virtual-shots',
     'pool-time-current': 'time-current',
     'pool-time-total': 'time-total',
-    'pool-cut-selection': 'cut-selection',
-    'pool-cut-in': 'cut-in',
-    'pool-cut-out': 'cut-out',
-    'pool-scrubber': 'scrubber',
     'pool-mark-in-val': 'mark-in-val',
     'pool-mark-in': 'mark-in',
     'pool-mark-out': 'mark-out',
@@ -344,47 +561,18 @@ window.QNC = window.QNC || {};
     if (tr) tr.disabled = selectedIds().length === 0;
   }
 
-  function markerPct(seconds, duration) {
-    if (!duration || seconds == null || !Number.isFinite(seconds)) return 0;
-    return Math.max(0, Math.min(100, (seconds / duration) * 100));
-  }
-
-  function updateCutMarkers() {
-    const player = $('pool-player');
-    const cutSel = $('pool-cut-selection');
-    const cutIn = $('pool-cut-in');
-    const cutOut = $('pool-cut-out');
-    if (!player || !cutSel) return;
-    const dur = Number.isFinite(player.duration) ? player.duration : 0;
-    const hasIn = wfMarkIn() != null;
-    const hasOut = wfMarkOut() != null;
-    if (cutIn) cutIn.hidden = !hasIn;
-    if (cutOut) cutOut.hidden = !hasOut;
-    if (hasIn && cutIn) cutIn.style.left = markerPct(wfMarkIn(), dur) + '%';
-    if (hasOut && cutOut) cutOut.style.left = markerPct(wfMarkOut(), dur) + '%';
-    const showSel = hasIn && hasOut && wfMarkOut() > wfMarkIn();
-    cutSel.hidden = !showSel;
-    if (showSel) {
-      const a = markerPct(wfMarkIn(), dur);
-      const b = markerPct(wfMarkOut(), dur);
-      cutSel.style.left = a + '%';
-      cutSel.style.width = Math.max(0, b - a) + '%';
-    }
-  }
-
   function syncTransport() {
     const player = $('pool-player');
-    const scrub = $('pool-scrubber');
     const cur = $('pool-time-current');
     const tot = $('pool-time-total');
     const markInVal = $('pool-mark-in-val');
     const markOutVal = $('pool-mark-out-val');
     const markDur = $('pool-mark-duration');
-    if (!player || !scrub) return;
+    if (!player) return;
     const dur = Number.isFinite(player.duration) ? player.duration : 0;
     const t = Number.isFinite(player.currentTime) ? player.currentTime : 0;
-    scrub.max = String(dur || 0);
-    scrub.value = String(Math.min(t, dur || t));
+    const clip = activePlayerClip();
+    const fps = fpsForClip(clip);
     if (cur) cur.textContent = formatDuration(t);
     if (tot) tot.textContent = formatDuration(dur);
     if (markInVal) {
@@ -400,7 +588,6 @@ window.QNC = window.QNC || {};
         markDur.textContent = '-';
       }
     }
-    updateCutMarkers();
     highlightTranscriptAtTime(t);
     syncClipRowPlayback();
   }
@@ -466,13 +653,213 @@ window.QNC = window.QNC || {};
   }
 
   function seekTo(seconds, autoplay) {
+    const clipId = $('pool-player')?.dataset?.clipId || wfCurrentClipId();
+    const clip = clipId ? clipById(clipId) : null;
+    if (!clip) return;
+    const pos = positionFromSeconds(clip, seconds);
+    if (autoplay === true) {
+      startPlaybackNow(clip, pos.seconds).catch((e) => QNC.setBox('Pool: ' + e.message, 'err'));
+    }
+    else seekPlayerNow(clip, pos.seconds);
+    persistPlayhead(clip, pos).catch((e) =>
+      QNC.setBox('Pool: ' + e.message, 'err')
+    );
+  }
+
+  function frameToSeconds(frame, fps) {
+    const f = fps > 0 ? fps : 25;
+    return Math.max(0, Number(frame || 0)) / f;
+  }
+
+  function frameToTc(frame, fps) {
+    const f = Math.max(1, Math.round(fps > 0 ? fps : 25));
+    const total = Math.max(0, Math.round(Number(frame || 0)));
+    const ff = total % f;
+    const totalSec = Math.floor(total / f);
+    const ss = totalSec % 60;
+    const mm = Math.floor(totalSec / 60) % 60;
+    const hh = Math.floor(totalSec / 3600);
+    const pad = (n) => String(n).padStart(2, '0');
+    return pad(hh) + ':' + pad(mm) + ':' + pad(ss) + ':' + pad(ff);
+  }
+
+  function positionFromSeconds(clip, seconds) {
+    const fps = fpsForClip(clip);
+    const frame = Math.max(0, Math.round(Math.max(0, Number(seconds || 0)) * fps));
+    return {
+      frame,
+      seconds: frameToSeconds(frame, fps),
+      tc: frameToTc(frame, fps),
+      fps,
+    };
+  }
+
+  function playbackCandidateClip() {
     const player = $('pool-player');
-    if (!player?.src) return;
-    const t = Math.max(0, Number(seconds || 0));
-    player.currentTime = t;
-    if (autoplay) player.play().catch(() => {});
-    else player.pause();
+    const clipId = player?.dataset?.clipId || wfCurrentClipId() || selectedIds()[0] || snapClips()[0]?.clip_id || '';
+    return clipId ? clipById(clipId) : null;
+  }
+
+  function activePlayerClip() {
+    const player = $('pool-player');
+    const clipId = player?.dataset?.clipId || wfCurrentClipId() || '';
+    return clipId ? clipById(clipId) : null;
+  }
+
+  function playbackStartSeconds(clip) {
+    const player = $('pool-player');
+    const wf = wfPlayhead();
+    if (!clip?.clip_id) return wf.seconds;
+    const sameClip = player?.dataset?.clipId === clip.clip_id;
+    const playerTime = sameClip && Number.isFinite(player?.currentTime) ? Number(player.currentTime || 0) : NaN;
+    if (player?.src && sameClip && playerTime > 0.001) return playerTime;
+    const transportTime =
+      handles.transportPositionClipId === clip.clip_id ? Number(handles.transportPositionSec) : NaN;
+    if (Number.isFinite(transportTime) && transportTime >= 0) return transportTime;
+    const lastSeek = sameClip ? Number(player?.dataset?.qncLastSeekSec) : NaN;
+    if (Number.isFinite(lastSeek) && lastSeek >= 0) return lastSeek;
+    return wf.seconds;
+  }
+
+  function waitForControlReady(player, seq) {
+    if (!player) return Promise.resolve(null);
+    if (player.readyState >= 2) return Promise.resolve(player);
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        player.removeEventListener('loadedmetadata', finish);
+        player.removeEventListener('loadeddata', finish);
+        player.removeEventListener('canplay', finish);
+        if (timer) window.clearTimeout(timer);
+        resolve(seq && player.dataset.qncControlSeq !== seq ? null : player);
+      };
+      player.addEventListener('loadedmetadata', finish);
+      player.addEventListener('loadeddata', finish);
+      player.addEventListener('canplay', finish);
+      timer = window.setTimeout(finish, 1500);
+    });
+  }
+
+  function seekControlPlayer(player, seconds, seq) {
+    if (!player) return Promise.resolve(null);
+    const start = Math.max(0, Number(seconds || 0));
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        player.removeEventListener('seeked', finish);
+        if (timer) window.clearTimeout(timer);
+        if (seq && player.dataset.qncControlSeq !== seq) {
+          resolve(null);
+          return;
+        }
+        player.dataset.qncLastSeekSec = String(start);
+        syncTransport();
+        resolve(player);
+      };
+      player.addEventListener('seeked', finish);
+      try {
+        player.currentTime = start;
+        player.dataset.qncLastSeekSec = String(start);
+      } catch (_) {
+        /* metadata may not be ready on a slow source */
+      }
+      if (Math.abs(Number(player.currentTime || 0) - start) < 0.02) {
+        window.requestAnimationFrame(finish);
+      }
+      timer = window.setTimeout(finish, 1200);
+    });
+  }
+
+  function loadClipForControl(clip) {
+    const player = $('pool-player');
+    if (!player || !clip?.clip_id) return null;
+    const clipId = clip.clip_id;
+    const changed = player.dataset.clipId !== clipId || !player.src;
+    const seq = String(++handles.controlSeq);
+    player.dataset.qncControlSeq = seq;
+    if (changed) {
+      player.dataset.clipId = clipId;
+      player.src = mediaUrl(clipId);
+      try {
+        player.load();
+      } catch (_) {
+        /* browser may already be loading */
+      }
+      loadTranscript(clipId);
+    }
+    highlightActiveRow(clipId);
+    updatePlayerChrome();
+    renderVirtualShots();
+    return { player, ready: waitForControlReady(player, seq), seq };
+  }
+
+  function seekPlayerNow(clip, seconds) {
+    const start = Math.max(0, Number(seconds || 0));
+    handles.transportPositionClipId = clip?.clip_id || '';
+    handles.transportPositionSec = start;
+    const loaded = loadClipForControl(clip);
+    if (loaded?.player) {
+      loaded.player.dataset.qncLastSeekSec = String(start);
+      loaded.ready
+        .then((p) => seekControlPlayer(p, start, loaded.seq))
+        .catch((e) => QNC.setBox('Seek: ' + (e?.message || e), 'err'));
+    }
+    return !!loaded?.player;
+  }
+
+  async function startPlaybackNow(clip, seconds) {
+    const start = Math.max(0, Number(seconds || 0));
+    handles.transportPositionClipId = clip?.clip_id || '';
+    handles.transportPositionSec = start;
+    const loaded = loadClipForControl(clip);
+    if (!loaded?.player) return false;
+    const player = loaded.player;
+    player.dataset.qncLastSeekSec = String(start);
+    const readyPlayer = await loaded.ready;
+    if (!readyPlayer || readyPlayer.dataset.qncControlSeq !== loaded.seq) return false;
+    await seekControlPlayer(readyPlayer, start, loaded.seq);
+    if (readyPlayer.dataset.qncControlSeq !== loaded.seq) return false;
+    const playPromise = player.play();
+    if (playPromise?.catch) {
+      playPromise.catch((e) => QNC.setBox('Play: ' + (e?.message || e || 'blokirano'), 'err'));
+    }
     syncTransport();
+    return true;
+  }
+
+  async function persistPlayhead(clip, pos, opts) {
+    if (!clip?.clip_id || !pos) return null;
+    const patch = {
+      current_clip_id: clip.clip_id,
+      playhead_frame: pos.frame,
+      playhead_sec: pos.seconds,
+      playhead_tc: pos.tc,
+      playhead_fps: pos.fps,
+    };
+    if (opts?.clearMarks) {
+      patch.clear_marks = true;
+    }
+    if (opts?.clearActiveShot) {
+      patch.active_virtual_shot_id = '';
+    }
+    const d = await writeWorkflow(sdkCtx, patch);
+    handles.lastPoolSignature = poolSnapshotSignature(d);
+    handles.lastClips = snapClips().slice();
+    syncTransport();
+    highlightActiveRow(clip.clip_id);
+    updatePlayerChrome();
+    renderVirtualShots();
+    await updateClipList();
+    if (!opts?.quiet) {
+      QNC.setBox?.('Timeline: ' + (d?.workflow?.playhead_tc || pos.tc) + ' · Space play/pause', 'ok');
+    }
+    return d;
   }
 
   function positionTranscriptHud(chunk, show) {
@@ -483,7 +870,7 @@ window.QNC = window.QNC || {};
       hud.hidden = true;
       return;
     }
-    const clip = wfCurrentClipId() ? clipById(wfCurrentClipId()) : null;
+    const clip = activePlayerClip();
     const fps = fpsForClip(clip);
     const start = Number(chunk.dataset.start || 0);
     const parts = formatSpanSfParts(start, fps);
@@ -719,7 +1106,7 @@ window.QNC = window.QNC || {};
       status: status || 'complete',
       transcript: transcript || { text: '', segments: [] },
     });
-    await activeCtx.store.reload('media_pool.clips');
+    setPoolSnapshot(await activeCtx.store.reload('media_pool.clips'));
   }
 
   async function loadTranscript(clipId) {
@@ -742,7 +1129,7 @@ window.QNC = window.QNC || {};
 
   function updatePlayerChrome() {
     const label = $('pool-current-clip');
-    const c = wfCurrentClipId() ? clipById(wfCurrentClipId()) : null;
+    const c = activePlayerClip();
     if (label) {
       label.textContent = c ? c.clip_id : 'Klikni sličicu za odabir clipa';
     }
@@ -777,6 +1164,11 @@ window.QNC = window.QNC || {};
     return outSec > inSec ? outSec - inSec : 0;
   }
 
+  function durationColorClass(shot, prefix) {
+    const key = String(shot?.duration_color_key || '').trim().replace(/[^a-z0-9_-]/gi, '');
+    return key ? ' ' + prefix + key : '';
+  }
+
   function applyVirtualShots(nextVirtualShots) {
     renderVirtualShots(nextVirtualShots || snapVirtualShots());
   }
@@ -784,30 +1176,29 @@ window.QNC = window.QNC || {};
   function renderVirtualShots(allVirtualShots) {
     const box = $('pool-virtual-shots');
     if (!box) return;
-    const shots = shotsForCurrentClip(undefined, allVirtualShots);
-    if (!wfCurrentClipId()) {
-      box.innerHTML = '<span class="muted">Odaberi clip.</span>';
-      return;
-    }
+    const shots = allVirtualShots || snapVirtualShots();
     if (!shots.length) {
       box.innerHTML = '<span class="muted">Nema virtualnih kadrova — IN, OUT, Enter.</span>';
       return;
     }
-    const clip = wfCurrentClipId() ? clipById(wfCurrentClipId()) : null;
+    const clip = activePlayerClip();
     const fps = fpsForClip(clip);
     box.innerHTML = shots
       .map((shot) => {
+        const isCurrentClip = wfCurrentClipId() && String(shot.clip_id || '') === wfCurrentClipId();
         const active = wfActiveVirtualShotId() === shot.id ? ' pool-vshot-active' : '';
         const originClass = shot.source === 'ai' ? ' pool-vshot-ai' : ' pool-vshot-manual';
-        const dur = formatSpanSfParts(virtualShotDuration(shot), fps);
+        const dur = shotDurationParts(shot, fps);
         return (
           '<div class="pool-vshot-item' +
           active +
           originClass +
+          durationColorClass(shot, 'pool-vshot-duration-') +
+          (isCurrentClip ? ' pool-vshot-current-clip' : '') +
           '" data-shot-id="' +
           QNC.esc(shot.id) +
           '" title="' +
-          (shot.source === 'ai' ? 'AI kadar' : 'Ručni kadar') +
+          QNC.esc((shot.source === 'ai' ? 'AI kadar' : 'Ručni kadar') + ' · ' + (shot.clip_id || '')) +
           '">' +
           '<button type="button" class="pool-vshot-thumb" data-play-shot="' +
           QNC.esc(shot.id) +
@@ -818,7 +1209,9 @@ window.QNC = window.QNC || {};
           QNC.esc(dur.sec) +
           ':<span class="pool-vshot-dur-frames">' +
           QNC.esc(dur.frames) +
-          '</span></span>' +
+          '</span><small>' +
+          QNC.esc(shot.clip_id || '') +
+          '</small></span>' +
           '<button type="button" class="pool-vshot-thumb" data-play-shot="' +
           QNC.esc(shot.id) +
           '"><img src="' +
@@ -877,6 +1270,8 @@ window.QNC = window.QNC || {};
       virtual: virtualShotsSignature(d?.virtual_shots),
       selected: (wf.selected_clip_ids || []).slice().sort().join(','),
       current: wf.current_clip_id || '',
+      playhead_frame: wf.playhead_frame || 0,
+      playhead_tc: wf.playhead_tc || '',
     });
   }
 
@@ -886,40 +1281,15 @@ window.QNC = window.QNC || {};
     });
   }
 
-  async function playClip(clip, startAt, resetMarks) {
-    const player = $('pool-player');
-    if (!player || !clip?.clip_id) return;
-    const seekSec = Number(startAt || 0);
-    const sameClip = wfCurrentClipId() === clip.clip_id && player.src;
-    const applySeek = () => {
-      player.currentTime = seekSec;
-      syncTransport();
-    };
-
-    if (sameClip) {
-      if (player.readyState >= 1) applySeek();
-      else player.onloadedmetadata = () => applySeek();
-      player.play().catch(() => {});
-      highlightActiveRow(clip.clip_id);
-      updatePlayerChrome();
-      return;
-    }
-
-    const patch = { current_clip_id: clip.clip_id };
-    if (resetMarks !== false) {
-      patch.clear_marks = true;
-    }
-    const d = await writeWorkflow(sdkCtx, patch);
-    handles.lastPoolSignature = poolSnapshotSignature(d);
-    handles.lastClips = snapClips().slice();
-    highlightActiveRow(clip.clip_id);
-    player.src = mediaUrl(clip.clip_id);
-    player.onloadedmetadata = () => applySeek();
-    player.play().catch(() => {});
-    updatePlayerChrome();
-    renderVirtualShots();
-    loadTranscript(clip.clip_id);
-    await updateClipList();
+  async function playClip(clip, startAt, resetMarks, autoplay) {
+    if (!clip?.clip_id) return;
+    const pos = positionFromSeconds(clip, startAt || 0);
+    if (autoplay !== false) await startPlaybackNow(clip, pos.seconds);
+    else seekPlayerNow(clip, pos.seconds);
+    await persistPlayhead(clip, pos, {
+      clearMarks: resetMarks !== false,
+      quiet: true,
+    });
   }
 
   function requestMissingTimelines() {
@@ -1011,8 +1381,7 @@ window.QNC = window.QNC || {};
     if (handles.pollTimer) return;
     handles.pollTimer = setInterval(() => {
       if (QNC.getActiveTab?.() !== 'pool') return;
-      if (!poolNeedsPoll()) return;
-      loadPool().catch((e) => QNC.log('[Media Pool] auto refresh: ' + e.message, 'err'));
+      pollPoolUpdates().catch((e) => QNC.log('[Media Pool] background update: ' + e.message, 'err'));
     }, 3000);
   }
 
@@ -1042,6 +1411,8 @@ window.QNC = window.QNC || {};
     activeCtx?.store?.invalidate?.('media_pool.clips');
     handles.buildingTimeline.clear();
     handles.transcribingClips.clear();
+    handles.liveSnapshot = null;
+    handles.pollBusy = false;
     handles.lastPoolSignature = '';
     handles.lastClips = [];
     handles.importWatchUntil = 0;
@@ -1049,13 +1420,13 @@ window.QNC = window.QNC || {};
   }
 
   function fpsForClip(clip) {
-    const raw = String(clip?.media_probe?.fps || clip?.fx6_metadata?.fps || '');
+    const raw = String(clip?.fps || clip?.media_probe?.fps || clip?.fx6_metadata?.fps || '');
     const parsed = parseFloat(raw);
     return parsed > 0 ? parsed : 25;
   }
 
   function fpsForCurrentClip() {
-    return fpsForClip(wfCurrentClipId() ? clipById(wfCurrentClipId()) : null);
+    return fpsForClip(activePlayerClip());
   }
 
   function snapToFrame(seconds, clip) {
@@ -1087,6 +1458,15 @@ window.QNC = window.QNC || {};
     };
   }
 
+  function shotDurationParts(shot, fps) {
+    const label = String(shot?.duration_label || '').trim();
+    if (label.includes(':')) {
+      const parts = label.split(':');
+      return { sec: parts[0] || '0', frames: parts[1] || '00' };
+    }
+    return formatSpanSfParts(virtualShotDuration(shot), fps);
+  }
+
   function markTimeFromTranscript(kind) {
     const chunk = activeTranscriptChunk();
     if (!chunk) return null;
@@ -1097,7 +1477,7 @@ window.QNC = window.QNC || {};
 
   async function setMarkIn() {
     const player = $('pool-player');
-    const clip = wfCurrentClipId() ? clipById(wfCurrentClipId()) : null;
+    const clip = activePlayerClip();
     if (!player?.src || !clip) {
       QNC.setBox('Prvo odaberi clip (klik na sličicu).', 'err');
       return;
@@ -1105,6 +1485,7 @@ window.QNC = window.QNC || {};
     const fromTx = markTimeFromTranscript('in');
     const markIn = snapToFrame(fromTx != null ? fromTx : player.currentTime || 0, clip);
     const patch = {
+      current_clip_id: clip.clip_id,
       mark_in_sec: markIn,
       active_virtual_shot_id: '',
     };
@@ -1115,11 +1496,12 @@ window.QNC = window.QNC || {};
     syncTransport();
     updateTranscriptChunkMarkers();
     renderVirtualShots();
+    await updateClipList();
   }
 
   async function setMarkOut() {
     const player = $('pool-player');
-    const clip = wfCurrentClipId() ? clipById(wfCurrentClipId()) : null;
+    const clip = activePlayerClip();
     if (!player?.src || !clip) {
       QNC.setBox('Prvo odaberi clip (klik na sličicu).', 'err');
       return;
@@ -1129,16 +1511,18 @@ window.QNC = window.QNC || {};
     if (wfMarkIn() == null) QNC.setBox('Prvo označi IN (I).', 'err');
     if (markOut <= wfMarkIn()) QNC.setBox('OUT mora biti poslije IN točke.', 'err');
     await writeWorkflow(sdkCtx, {
+      current_clip_id: clip.clip_id,
       mark_out_sec: markOut,
       active_virtual_shot_id: '',
     });
     syncTransport();
     updateTranscriptChunkMarkers();
     renderVirtualShots();
+    await updateClipList();
   }
 
   async function saveInOut() {
-    const clip = wfCurrentClipId() ? clipById(wfCurrentClipId()) : null;
+    const clip = activePlayerClip();
     if (!clip?.clip_id) {
       QNC.setBox('Prvo odaberi clip (klik na sličicu).', 'err');
       return;
@@ -1164,7 +1548,7 @@ window.QNC = window.QNC || {};
         out_seconds: outSec,
         windows_original_path: clip.windows_original_path || null,
       });
-      await sdkCtx.store.reload('media_pool.clips');
+      setPoolSnapshot(await sdkCtx.store.reload('media_pool.clips'));
       applyVirtualShots(snapVirtualShots());
       handles.thumbRev++;
       await writeWorkflow(sdkCtx, {
@@ -1174,6 +1558,7 @@ window.QNC = window.QNC || {};
       markTranscriptIzrez();
       updateTranscriptChunkMarkers();
       syncTransport();
+      await updateClipList();
       QNC.setBox('Virtualni kadar spremljen (trajno u projektu).', 'ok');
       QNC.log(
         '[Pool] virtual shot ' + clip.clip_id + ' ' + formatDuration(inSec) + '–' + formatDuration(outSec),
@@ -1184,21 +1569,52 @@ window.QNC = window.QNC || {};
     }
   }
 
-  function togglePlayback() {
+  async function persistCurrentPlayerPlayhead() {
     const player = $('pool-player');
-    if (!player?.src) return;
-    if (player.paused) player.play().catch(() => {});
-    else player.pause();
+    const clip = activePlayerClip();
+    if (!player?.src || !clip) return;
+    await persistPlayhead(clip, positionFromSeconds(clip, player.currentTime || 0), { quiet: true });
+  }
+
+  async function togglePlayback(event) {
+    event?.preventDefault?.();
+    event?.stopPropagation?.();
+    event?.stopImmediatePropagation?.();
+    if (event?.repeat || handles.playToggleBusy) return;
+    const player = $('pool-player');
+    const clip = playbackCandidateClip();
+    if (!player || !clip) {
+      QNC.setBox('Odaberi clip za play.', 'err');
+      return;
+    }
+    handles.playToggleBusy = true;
+    try {
+      const playerTime = Number.isFinite(player.currentTime) ? Number(player.currentTime || 0) : 0;
+      if (player.src && !player.paused) {
+        player.pause();
+        await persistPlayhead(clip, positionFromSeconds(clip, playerTime), { quiet: true });
+        return;
+      }
+      const startSeconds = playbackStartSeconds(clip);
+      await startPlaybackNow(clip, startSeconds);
+      await persistPlayhead(clip, positionFromSeconds(clip, startSeconds), { quiet: true });
+    } catch (e) {
+      QNC.setBox('Pool: ' + e.message, 'err');
+    } finally {
+      handles.playToggleBusy = false;
+    }
   }
 
   function stepPlayerByFrames(frameCount) {
     const player = $('pool-player');
-    if (!player?.src) return;
-    const frame = 1 / fpsForCurrentClip();
+    const clip = activePlayerClip();
+    if (!player?.src || !clip) return;
+    const frame = 1 / fpsForClip(clip);
     const duration = Number.isFinite(player.duration) ? player.duration : 0;
     const next = (player.currentTime || 0) + frame * frameCount;
-    player.currentTime = Math.max(0, Math.min(next, duration || next));
-    syncTransport();
+    const pos = positionFromSeconds(clip, Math.max(0, Math.min(next, duration || next)));
+    seekPlayerNow(clip, pos.seconds);
+    persistPlayhead(clip, pos, { quiet: true }).catch((e) => QNC.setBox('Pool: ' + e.message, 'err'));
   }
 
   let unbindPoolShortcuts = null;
@@ -1212,7 +1628,7 @@ window.QNC = window.QNC || {};
     unbindPoolShortcuts = await QNC.keyboardShortcuts.bind(
       'media_pool',
       {
-        play_pause: () => togglePlayback(),
+        play_pause: (event) => togglePlayback(event),
         mark_in: () => setMarkIn(),
         mark_out: () => setMarkOut(),
         save_virtual_shot: () => saveInOut(),
@@ -1222,33 +1638,53 @@ window.QNC = window.QNC || {};
       {
         isActive: () => QNC.getActiveTab && QNC.getActiveTab() === 'pool',
         ignoreInputIds: [],
+        capture: true,
       }
     );
   }
 
   function bindPlayer() {
     const player = $('pool-player');
-    const scrub = $('pool-scrubber');
-    if (!player || !scrub) return;
+    if (!player) return;
     player.addEventListener('timeupdate', syncTransport);
     player.addEventListener('loadedmetadata', syncTransport);
-    scrub.addEventListener('input', () => {
-      player.currentTime = Number(scrub.value || 0);
-      syncTransport();
-    });
   }
 
-  function installActionBridge(ctx) {
+  function installActionBridge(ctx, force) {
+    const root = panelRoot();
     if (!actionsInstalled && QNC.installComponentActions) {
-      QNC.installComponentActions(panelRoot(), 'media_pool');
+      QNC.installComponentActions(root, 'media_pool');
       actionsInstalled = true;
     }
+    if (force) {
+      QNC.componentBus?.offPlugin?.('media_pool');
+      busInstalled = false;
+    }
     if (busInstalled || !ctx) return;
-    ctx.on('filmstrip.seek', (event) => {
+    if (root) root.dataset.qncMediaBus = 'installing';
+    ctx.on('timeline.seek', (event) => {
       const clipId = event.payload?.clip_id || event.root?.dataset?.clipId;
       const sec = Number(event.payload?.seconds);
       const clip = clipId ? clipById(clipId) : null;
-      if (clip && Number.isFinite(sec)) playClip(clip, sec, false).catch((e) => ctx.setStatus('Pool: ' + e.message, 'err'));
+      if (clip && Number.isFinite(sec)) {
+        const pos = positionFromSeconds(clip, sec);
+        seekPlayerNow(clip, pos.seconds);
+        persistPlayhead(clip, pos, { clearActiveShot: true }).catch((e) =>
+          ctx.setStatus('Pool: ' + e.message, 'err')
+        );
+      }
+    });
+    ctx.on('main_timeline.seek', (event) => {
+      const clipId = event.payload?.clip_id || event.payload?.part_id;
+      const sec = Number(event.payload?.seconds);
+      const clip = clipId ? clipById(clipId) : null;
+      if (clip && Number.isFinite(sec)) {
+        const pos = positionFromSeconds(clip, sec);
+        seekPlayerNow(clip, pos.seconds);
+        persistPlayhead(clip, pos, { clearActiveShot: true }).catch((e) =>
+          ctx.setStatus('Pool: ' + e.message, 'err')
+        );
+      }
     });
     ctx.on('mark.in', setMarkIn);
     ctx.on('mark.out', setMarkOut);
@@ -1277,6 +1713,7 @@ window.QNC = window.QNC || {};
         .catch((e) => ctx.setStatus('Pool: ' + e.message, 'err'));
     });
     busInstalled = true;
+    if (root) root.dataset.qncMediaBus = 'ready';
   }
 
   async function refresh() {
@@ -1372,8 +1809,10 @@ window.QNC = window.QNC || {};
     async onInit(ctx) {
       sdkCtx = ctx;
       bindPlayer();
-      await bindPoolShortcuts();
       installActionBridge(ctx);
+      await bindPoolShortcuts().catch((e) => {
+        QNC.log('[Media Pool] shortcuts: ' + (e?.message || e), 'err');
+      });
 
       ctx.onShell('project:changed', () => {
         ctx.store.invalidate('media_pool.clips');
@@ -1389,14 +1828,6 @@ window.QNC = window.QNC || {};
         releaseProjectHold(ctx);
       });
 
-      ctx.onShell('ingest:import-queued', (payload) => {
-        beginImportWatch(payload?.count || payload?.clip_ids?.length || 0);
-        startPoolPolling();
-        loadPool(ctx)
-          .then(() => updateClipList({ forceFull: true }))
-          .catch((e) => ctx.setStatus('Pool: ' + e.message, 'err'));
-      });
-
       ctx.onShell('keyboard-shortcuts:changed', () => {
         bindPoolShortcuts().catch(() => {});
       });
@@ -1407,7 +1838,10 @@ window.QNC = window.QNC || {};
 
     async onShow(ctx) {
       sdkCtx = ctx;
-      await bindPoolShortcuts();
+      installActionBridge(ctx, true);
+      await bindPoolShortcuts().catch((e) => {
+        QNC.log('[Media Pool] shortcuts: ' + (e?.message || e), 'err');
+      });
       startPoolPolling();
       loadPool(ctx)
         .then(() => {

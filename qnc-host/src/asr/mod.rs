@@ -12,7 +12,10 @@ use crate::app_state::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/asr/health", get(api_asr_health))
-        .route("/api/ai-search/transcribe-stream", post(api_transcribe_stream))
+        .route(
+            "/api/ai-search/transcribe-stream",
+            post(api_transcribe_stream),
+        )
 }
 
 fn ai_asr_enabled() -> bool {
