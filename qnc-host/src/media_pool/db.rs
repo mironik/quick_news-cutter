@@ -80,6 +80,7 @@ pub(crate) fn open_db(paths: &ProjectPaths, project_id: &str) -> Result<Connecti
             clip_id TEXT PRIMARY KEY,
             status TEXT NOT NULL DEFAULT 'none',
             text_body TEXT NOT NULL DEFAULT '',
+            transcript_json TEXT NOT NULL DEFAULT '{}',
             updated_at TEXT
         );
         CREATE TABLE IF NOT EXISTS clip_transcript_segments (
@@ -107,6 +108,13 @@ fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
 }
 
 fn migrate_media_pool_schema(conn: &Connection) -> Result<(), String> {
+    if !column_exists(conn, "clip_transcripts", "transcript_json") {
+        conn.execute(
+            "ALTER TABLE clip_transcripts ADD COLUMN transcript_json TEXT NOT NULL DEFAULT '{}'",
+            [],
+        )
+        .map_err(|error| error.to_string())?;
+    }
     if !column_exists(conn, "virtual_shots", "in_seconds") {
         let _ = conn.execute(
             "ALTER TABLE virtual_shots ADD COLUMN in_seconds REAL NOT NULL DEFAULT 0",
@@ -576,6 +584,70 @@ pub fn add_virtual_shot(
         "in_tc": in_tc,
         "out_tc": out_tc,
     }))
+}
+
+pub fn update_virtual_shot(
+    paths: &ProjectPaths,
+    project_id: &str,
+    shot_id: &str,
+    in_seconds: f64,
+    out_seconds: f64,
+) -> Result<Value, String> {
+    let conn = open_db(paths, project_id)?;
+    let clip_id: String = conn
+        .query_row(
+            "SELECT clip_id FROM virtual_shots WHERE shot_id = ?1",
+            params![shot_id.trim()],
+            |row| row.get(0),
+        )
+        .map_err(|_| format!("Virtualni kadar '{}' nije pronađen", shot_id.trim()))?;
+    let fps = fps_for_clip(paths, project_id, &clip_id);
+    let in_r = round3(snap_seconds_to_frame(in_seconds, fps));
+    let out_r = round3(snap_seconds_to_frame(out_seconds, fps));
+    if out_r <= in_r {
+        return Err("OUT mora biti najmanje jedan frame nakon IN".into());
+    }
+    let in_frame = seconds_to_frame(in_r, fps);
+    let out_frame = seconds_to_frame(out_r, fps);
+    let duration_frames = out_frame - in_frame;
+    let duration = round3(out_r - in_r);
+    let duration_label = seconds_frames_label_from_frames(duration_frames, fps);
+    let duration_color_key = duration_color_key_from_frames(duration_frames, fps);
+    let (cover, out_cover) =
+        super::virtual_shots::write_shot_covers(paths, project_id, shot_id, &clip_id, in_r, out_r)?;
+    let in_tc = seconds_to_timecode(in_r, fps);
+    let out_tc = seconds_to_timecode(out_r, fps);
+    conn.execute(
+        "UPDATE virtual_shots
+         SET duration_seconds = ?1, in_seconds = ?2, out_seconds = ?3,
+             fps = ?4, in_frame = ?5, out_frame = ?6, duration_frames = ?7,
+             duration_label = ?8, duration_color_key = ?9,
+             cover_path = ?10, out_cover_path = ?11, in_tc = ?12, out_tc = ?13,
+             updated_at = ?14
+         WHERE shot_id = ?15",
+        params![
+            duration,
+            in_r,
+            out_r,
+            fps,
+            in_frame,
+            out_frame,
+            duration_frames,
+            duration_label,
+            duration_color_key,
+            cover.to_string_lossy(),
+            out_cover.to_string_lossy(),
+            in_tc,
+            out_tc,
+            now_str(),
+            shot_id.trim(),
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    list_virtual_shots(paths, project_id)?
+        .into_iter()
+        .find(|shot| shot.get("id").and_then(Value::as_str) == Some(shot_id.trim()))
+        .ok_or_else(|| "Ažurirani virtualni kadar nije pronađen".into())
 }
 
 fn round3(v: f64) -> f64 {

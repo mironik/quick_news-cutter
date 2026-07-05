@@ -1,4 +1,18 @@
 <aside class="qnc-component qnc-editorial-media-strip story-pool" data-qnc-panel="story-virtual-shots" aria-label="Virtualni kadrovi">
-  <h3 class="story-pool-head">Virtualni kadrovi</h3>
+  <div class="story-pool-head" role="tablist">
+    <button type="button" class="story-source-tab is-active" data-source-tab="virtual" role="tab">Virtual</button>
+    <button type="button" class="story-source-tab" data-source-tab="all" role="tab">All</button>
+  </div>
   <div class="tab-scroll" data-qnc-slot="virtual-shot-items"></div>
+  <div class="tab-scroll" data-qnc-slot="all-clip-items" hidden></div>
+  <section class="story-vshot-editor" data-qnc-slot="editor" hidden>
+    <div class="story-vshot-editor-panel">
+      <button type="button" data-editor-action="close" class="story-vshot-editor-close">×</button>
+      <video data-editor-player preload="metadata" playsinline controls></video>
+      <input type="hidden" data-editor-in>
+      <input type="hidden" data-editor-out>
+      <div class="story-vshot-editor-timeline" data-editor-timeline></div>
+      <button type="button" data-editor-action="save">Spremi virtualni kadar</button>
+    </div>
+  </section>
 </aside>

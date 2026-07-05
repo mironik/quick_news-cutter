@@ -97,11 +97,7 @@ fn url_encode_component(raw: &str) -> String {
 }
 
 /// Snapshot jednog klipa za API — `filmstrip_frames` iz SQLite, ne generirano u JS-u.
-pub fn clip_filmstrip_snapshot(
-    paths: &ProjectPaths,
-    project_id: &str,
-    clip_id: &str,
-) -> Value {
+pub fn clip_filmstrip_snapshot(paths: &ProjectPaths, project_id: &str, clip_id: &str) -> Value {
     let clip_id = clip_id.trim();
     if clip_id.is_empty() {
         return json!({
@@ -124,7 +120,11 @@ pub fn clip_filmstrip_snapshot(
         "filmstrip_frames": [],
     });
     if status != "ready" {
-        if let Some(err) = fs.get("error").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        if let Some(err) = fs
+            .get("error")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
             out["filmstrip_error"] = json!(err);
         }
         return out;

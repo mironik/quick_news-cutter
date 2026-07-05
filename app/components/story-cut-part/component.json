@@ -1,7 +1,7 @@
 {
   "component_id": "main-timeline",
   "global_id": "main-timeline",
-  "version": "1.6.2",
+  "version": "1.6.4",
   "source_plugin_id": "story",
   "kind": "panel",
   "description": "Main timeline root element for one Story segment.",
@@ -16,7 +16,7 @@
   "variants": {},
   "contract": {
     "version": 1,
-    "inputs": ["project_id", "part_id", "clip_id", "in_seconds", "out_seconds", "type", "mode", "focused", "selected", "playing", "show_playhead", "duration_sec", "fps", "playhead_ratio", "playhead_pct", "tracks", "filmstrip_frames", "frames", "marker_slots", "slots", "covers", "markers", "in_out_ranges", "timeline_pins", "segments", "audio", "labels", "actions"],
+    "inputs": ["project_id", "part_id", "clip_id", "in_seconds", "out_seconds", "type", "mode", "focused", "selected", "playing", "show_playhead", "duration_sec", "fps", "playhead_ratio", "playhead_pct", "tracks", "filmstrip_frames", "frames", "waveform", "marker_slots", "slots", "covers", "markers", "in_out_ranges", "timeline_pins", "segments", "audio", "labels", "actions"],
     "slots": ["inner", "track", "progress", "in-out-ranges", "timeline-pins", "playhead", "track-stack", "audio-1", "audio-1-label", "audio-1-segments", "video-block", "video-area", "filmstrip", "video-empty", "marker-slots", "cover-layer", "segment-layer", "video-markers", "audio-2", "audio-2-label", "audio-2-segments"],
     "events": [
       { "action": "main_timeline.seek", "payload": { "part_id": "string", "clip_id": "string", "ratio": "number", "seconds": "number", "frame": "number", "tc": "string", "fps": "number" } },

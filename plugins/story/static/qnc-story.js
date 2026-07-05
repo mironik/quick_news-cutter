@@ -24,6 +24,7 @@ window.QNC = window.QNC || {};
     playPartId: '',
     playMode: '',
     storyVideoKey: '',
+    preparedStoryPlayer: null,
     playTimer: null,
     playToken: 0,
     playheadByPart: {},
@@ -31,13 +32,15 @@ window.QNC = window.QNC || {};
     playlist: null,
     previewOpen: false,
     previewLabel: '',
+    selectedMarkerId: '',
     state: {},
   };
   const PH = QNC.storyPlayhead.create(runtime, PM);
   const PLUGIN_CTX = { pluginId: 'story' };
-  const TIMELINE_STRUCTURE_V = '1.6.5';
+  const TIMELINE_STRUCTURE_V = '1.6.6';
   let unbindStoryShortcuts = null;
   let unbindVirtualShotPointer = null;
+  let unbindStoryEditorShortcuts = null;
 
   function panel() {
     return document.getElementById('panel-storyboard');
@@ -304,14 +307,46 @@ window.QNC = window.QNC || {};
     renderAll(ctx);
   }
 
-  async function prepareStoryVideo(ctx, part, token, projectId) {
-    const player = storyPlayer();
-    if (!player || !part?.clip_id) return false;
+  async function prepareStoryVideo(ctx, part, token, projectId, opts) {
+    const activePlayer = storyPlayer();
+    if (!activePlayer || !part?.clip_id) return null;
     const pid = String(projectId || snap().project_id || ctx.projectId || '').trim();
     const clipKey = String(part.part_id || '') + '|' + String(part.clip_id || '');
-    if (runtime.storyVideoKey === clipKey && player.readyState >= 1 && !player.error) return true;
-    runtime.storyVideoKey = clipKey;
+    if (
+      activePlayer.dataset.storyVideoKey === clipKey &&
+      activePlayer.readyState >= 2 &&
+      !activePlayer.error
+    ) {
+      if (!opts?.preloadOnly) {
+        runtime.storyVideoKey = clipKey;
+        runtime.preparedStoryPlayer = activePlayer;
+      }
+      return activePlayer;
+    }
+    const standby = standbyStoryPlayer();
+    const player = activePlayer.currentSrc ? standby : activePlayer;
+    if (!player) return null;
+    if (
+      player.dataset.storyVideoKey === clipKey &&
+      player.readyState >= 2 &&
+      !player.error
+    ) {
+      if (opts?.preloadOnly) {
+        await seekStoryVideo(part, 0, player);
+      }
+      if (!opts?.preloadOnly) {
+        runtime.storyVideoKey = clipKey;
+        runtime.preparedStoryPlayer = player;
+      }
+      return player;
+    }
+    if (!opts?.preloadOnly) {
+      runtime.storyVideoKey = clipKey;
+      runtime.preparedStoryPlayer = player;
+    }
     player.dataset.clipId = part.clip_id || '';
+    player.dataset.storyVideoKey = clipKey;
+    if (player !== activePlayer) player.hidden = true;
     const url = mediaUrl(part.clip_id, pid);
     player.src = url;
     console.log('[Story] video load →', url);
@@ -321,13 +356,16 @@ window.QNC = window.QNC || {};
     const ready = await waitPlayerReady(player, token);
     if (ready) {
       console.log('[Story] video spreman, readyState=' + player.readyState + ', duration=' + player.duration);
+      if (opts?.preloadOnly) {
+        await seekStoryVideo(part, 0, player);
+      }
     } else if (token === runtime.playToken) {
       const code = player.error?.code;
       const msg = 'Story play: medij nije učitan' + (code ? ' (error ' + code + ')' : '') + ' — provjeri Media pool.';
       console.warn('[Story] ' + msg, { url, clip_id: part.clip_id, pid, readyState: player.readyState, error: player.error });
       ctx.setStatus(msg, 'err');
     }
-    return ready;
+    return ready ? player : null;
   }
 
   function persistPartSelect(ctx, partId) {
@@ -352,9 +390,9 @@ window.QNC = window.QNC || {};
   }
 
   async function startPreparedStoryMedia(ctx, part, localSec, hidden) {
-    const player = storyPlayer();
+    const player = runtime.preparedStoryPlayer || storyPlayer();
     if (!player || !part?.clip_id) return false;
-    const sought = await seekStoryVideo(part, localSec);
+    const sought = await seekStoryVideo(part, localSec, player);
     if (!sought || player.error) {
       reportStoryPlayError(ctx, 'seek nije uspio', player.error, player);
       return false;
@@ -363,6 +401,7 @@ window.QNC = window.QNC || {};
     try {
       const playResult = player.play();
       if (playResult?.then) await playResult;
+      activateStoryPlayer(player, !!hidden);
       return !player.paused;
     } catch (error) {
       reportStoryPlayError(ctx, 'player.play() odbijen', error, player);
@@ -504,6 +543,10 @@ window.QNC = window.QNC || {};
       ctx.setStatus('Story: nema segmenta za play.', 'err');
       return;
     }
+    QNC.storyVirtualRender?.setSnapshot?.(db, ctx.projectId);
+    void Promise.resolve(QNC.storyVirtualRender?.prepareFromSnapshot?.(db, ctx.projectId)).catch((e) => {
+      QNC.log?.('[Story virtual playlist] ' + (e?.message || e), 'warn');
+    });
     await playStoryTimeline(ctx, db, globalPlayheadSec(db));
   }
 
@@ -545,6 +588,7 @@ window.QNC = window.QNC || {};
     let lastCoverId = '';
     let lastSyncPartId = String(part.part_id || '');
     let lastRenderedFrame = -1;
+    let preloadedPartId = '';
 
     const tick = (ts) => {
       if (token !== runtime.playToken || !runtime.playing) return;
@@ -566,6 +610,23 @@ window.QNC = window.QNC || {};
         part = located.part;
         localSec = located.localSec;
 
+        const remaining = Math.max(0, segment.span - localSec);
+        const nextSegment = playlist[located.partIdx + 1];
+        if (
+          remaining <= 2 &&
+          nextSegment?.part?.clip_id &&
+          nextSegment.part_id !== preloadedPartId
+        ) {
+          preloadedPartId = nextSegment.part_id;
+          void prepareStoryVideo(
+            ctx,
+            nextSegment.part,
+            token,
+            nextSegment.project_id,
+            { preloadOnly: true }
+          );
+        }
+
         const partId = String(part.part_id || '');
         if (partId !== lastSyncPartId) {
           lastSyncPartId = partId;
@@ -575,7 +636,11 @@ window.QNC = window.QNC || {};
         } else if (isOffPart(part)) {
           syncOffSegmentPlayback(ctx, segment, localSec, true, token, { seekMedia: false });
         } else if (part.clip_id) {
-          syncStoryVideo(ctx, part, localSec, true, false);
+          const activeKey = storyPlayer()?.dataset.storyVideoKey || '';
+          const expectedKey = String(part.part_id || '') + '|' + String(part.clip_id || '');
+          if (activeKey === expectedKey) {
+            syncStoryVideo(ctx, part, localSec, true, false);
+          }
         }
 
         applyVirtualPlayhead(playlist, virtualSec);
@@ -637,8 +702,37 @@ window.QNC = window.QNC || {};
     return index >= 0 ? parts[index + 1] || null : null;
   }
 
+  function storyPlayers() {
+    return Array.from(
+      (panel() || document).querySelectorAll(
+        '[data-qnc-ref="overlay-player"], [data-qnc-ref="overlay-player-buffer"]'
+      )
+    );
+  }
+
   function storyPlayer() {
-    return q('[data-qnc-ref="overlay-player"]');
+    const players = storyPlayers();
+    return players.find((player) => player.dataset.qncStoryActive === '1') || players[0] || null;
+  }
+
+  function standbyStoryPlayer() {
+    const active = storyPlayer();
+    return storyPlayers().find((player) => player !== active) || active;
+  }
+
+  function activateStoryPlayer(player, hiddenVideo) {
+    if (!player) return;
+    storyPlayers().forEach((candidate) => {
+      const active = candidate === player;
+      candidate.dataset.qncStoryActive = active ? '1' : '0';
+      candidate.hidden = !active;
+      candidate.classList.toggle('story-play-video-hidden', active && !!hiddenVideo);
+      if (!active) {
+        candidate.pause();
+        candidate.classList.remove('story-play-video-hidden');
+      }
+    });
+    runtime.preparedStoryPlayer = player;
   }
 
   function storyCoverPlayer() {
@@ -760,17 +854,20 @@ window.QNC = window.QNC || {};
     runtime.playPartId = '';
     runtime.playMode = '';
     runtime.storyVideoKey = '';
+    runtime.preparedStoryPlayer = null;
     runtime.playlist = null;
     clearPlayTimer();
-    const player = storyPlayer();
-    if (player) {
+    storyPlayers().forEach((player, index) => {
       player.pause();
       player.removeAttribute('src');
       player.classList.remove('story-play-video-hidden');
+      player.hidden = index !== 0;
+      player.dataset.qncStoryActive = index === 0 ? '1' : '0';
+      player.dataset.storyVideoKey = '';
       try {
         player.load();
       } catch (_) {}
-    }
+    });
     const blank = storyOffBlank();
     if (blank) blank.hidden = true;
     stopCoverPlayback(true);
@@ -784,7 +881,7 @@ window.QNC = window.QNC || {};
 
   function waitPlayerReady(player, token) {
     if (!player) return Promise.resolve(false);
-    if (player.readyState >= 1) return Promise.resolve(true);
+    if (player.readyState >= 2) return Promise.resolve(true);
     return new Promise((resolve) => {
       const done = (ok) => {
         player.removeEventListener('loadedmetadata', onReady);
@@ -796,8 +893,7 @@ window.QNC = window.QNC || {};
       };
       const onReady = () => done(true);
       const onError = () => done(false);
-      const timer = setTimeout(() => done(player.readyState >= 1), 2500);
-      player.addEventListener('loadedmetadata', onReady, { once: true });
+      const timer = setTimeout(() => done(player.readyState >= 2), 4000);
       player.addEventListener('loadeddata', onReady, { once: true });
       player.addEventListener('canplay', onReady, { once: true });
       player.addEventListener('error', onError, { once: true });
@@ -900,6 +996,7 @@ window.QNC = window.QNC || {};
       markers: Array.isArray(db.markers) ? db.markers : [],
       marker_slots: Array.isArray(db.marker_slots) ? db.marker_slots : [],
       virtual_shots: virtualShots,
+      all_clips: Array.isArray(db.all_clips) ? db.all_clips : [],
       part_count: db.summary?.part_count ?? (Array.isArray(db.parts) ? db.parts.length : 0),
       duration_sec: db.summary?.duration_sec ?? 0,
       draft_updated_at: db.draft_updated_at,
@@ -1030,6 +1127,7 @@ window.QNC = window.QNC || {};
           left_pct: pct(t - win.start, 0, win.span).left_pct,
           label: globalTc,
           tc: globalTc,
+          selected: String(marker.marker_id || '') === runtime.selectedMarkerId,
         };
       })
       .filter(Boolean);
@@ -1070,6 +1168,7 @@ window.QNC = window.QNC || {};
       left_pct: marker.left_pct,
       label: marker.tc,
       tc: marker.tc,
+      selected: marker.selected,
     }));
     return {
       part_id: part.part_id,
@@ -1180,6 +1279,7 @@ window.QNC = window.QNC || {};
           left_pct: (Number(marker.timeline_sec || 0) / duration) * 100,
           label: marker.tc || secondsToTc(Number(marker.timeline_sec || 0), 25),
           tc: marker.tc || secondsToTc(Number(marker.timeline_sec || 0), 25),
+          selected: String(marker.marker_id || '') === runtime.selectedMarkerId,
         })),
       segments: windows.map((win) => ({
         part_id: win.part.part_id,
@@ -1257,8 +1357,8 @@ window.QNC = window.QNC || {};
     });
   }
 
-  async function seekStoryVideo(part, localSec) {
-    const player = storyPlayer();
+  async function seekStoryVideo(part, localSec, targetPlayer) {
+    const player = targetPlayer || storyPlayer();
     if (!player || !part?.clip_id) return false;
     const target = Math.max(partInSec(part), Math.min(partOutSec(part), sourceSecFromLocal(part, localSec)));
     try {
@@ -1375,6 +1475,11 @@ window.QNC = window.QNC || {};
       return runtime.state;
     }
     const state = await ctx.api.get('/state', { project_id: ctx.projectId });
+    const poolSnapshot = await QNC.api(
+      'GET',
+      '/api/media-pool/clips?project_id=' + encodeURIComponent(ctx.projectId)
+    );
+    state.all_clips = Array.isArray(poolSnapshot?.clips) ? poolSnapshot.clips : [];
     state.filmstrip_clips = state.filmstrip_clips || {};
     const missing = collectClipIds(state).filter(
       (id) => !state.filmstrip_clips[id]?.filmstrip_frames?.length
@@ -1383,6 +1488,7 @@ window.QNC = window.QNC || {};
       await Promise.all(missing.map((id) => loadFilmstripForClip(ctx, state, id)));
     }
     runtime.state = state;
+    QNC.storyVirtualRender?.setSnapshot?.(state, ctx.projectId);
     return runtime.state;
   }
 
@@ -1446,6 +1552,84 @@ window.QNC = window.QNC || {};
     }
   }
 
+  async function saveVirtualShotFromEditor(ctx, draft) {
+    if (!draft?.clip_id || draft.out_seconds <= draft.in_seconds) {
+      ctx.setStatus('Virtualni kadar: OUT mora biti nakon IN.', 'err');
+      return;
+    }
+    try {
+      const shotId = String(draft.shot_id || '').trim();
+      await QNC.api(
+        'POST',
+        shotId ? '/api/media-pool/virtual-shot/update' : '/api/media-pool/virtual-shot',
+        {
+          project_id: ctx.projectId,
+          ...(shotId ? { shot_id: shotId } : { clip_id: draft.clip_id }),
+          in_seconds: draft.in_seconds,
+          out_seconds: draft.out_seconds,
+        }
+      );
+      const state = await readStoryState(ctx);
+      await renderAll(ctx, state);
+      ctx.setStatus(
+        shotId ? 'Promjene virtualnog kadra su spremljene.' : 'Virtualni kadar spremljen u projekt.',
+        'ok'
+      );
+    } catch (e) {
+      ctx.setStatus('Virtualni kadar: ' + (e?.message || e), 'err');
+    }
+  }
+
+  function storyEditorControls() {
+    const editor = q('[data-qnc-slot="editor"]');
+    return {
+      editor,
+      player: editor?.querySelector?.('[data-editor-player]'),
+      inEl: editor?.querySelector?.('[data-editor-in]'),
+      outEl: editor?.querySelector?.('[data-editor-out]'),
+      save: editor?.querySelector?.('[data-editor-action="save"]'),
+    };
+  }
+
+  async function bindStoryEditorShortcuts() {
+    if (!QNC.keyboardShortcuts?.bind) return;
+    if (unbindStoryEditorShortcuts) unbindStoryEditorShortcuts();
+    const setPoint = (edge) => {
+      const c = storyEditorControls();
+      const input = edge === 'out' ? c.outEl : c.inEl;
+      if (!c.player || !input) return;
+      c.editor.dataset.activePoint = edge;
+      input.value = String(c.player.currentTime || 0);
+      input.dispatchEvent(new Event('input'));
+    };
+    const step = (direction) => {
+      const c = storyEditorControls();
+      const edge = c.editor?.dataset.activePoint || 'in';
+      const input = edge === 'out' ? c.outEl : c.inEl;
+      if (!c.player || !input) return;
+      const fps = Number(c.editor.dataset.fps || 25);
+      input.value = String(Math.max(0, Math.min(Number(input.max), Number(input.value) + direction / fps)));
+      input.dispatchEvent(new Event('input'));
+    };
+    unbindStoryEditorShortcuts = await QNC.keyboardShortcuts.bind('media_pool', {
+      play_pause: () => {
+        const p = storyEditorControls().player;
+        if (p) p.paused ? p.play() : p.pause();
+      },
+      mark_in: () => setPoint('in'),
+      mark_out: () => setPoint('out'),
+      save_virtual_shot: () => storyEditorControls().save?.click(),
+      step_back_frame: () => step(-1),
+      step_forward_frame: () => step(1),
+    }, {
+      isActive: () => {
+        const e = storyEditorControls().editor;
+        return QNC.getActiveTab?.() === 'storyboard' && !!e && !e.hidden;
+      },
+      capture: true,
+    });
+  }
+
   function bindVirtualShotPointer(ctx) {
     if (unbindVirtualShotPointer) return;
     const onPointerDown = (ev) => {
@@ -1461,7 +1645,6 @@ window.QNC = window.QNC || {};
           .find((node) => node?.closest?.('#panel-storyboard [data-qnc-panel="story-virtual-shots"]'));
       const shotId = String(card?.getAttribute?.('data-shot-id') || '').trim();
       if (!shotId) return;
-      ev.preventDefault();
       void selectVirtualShot(ctx, shotId);
     };
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -1498,6 +1681,14 @@ window.QNC = window.QNC || {};
       QNC.log('[Story] djelomican mount (toolbar/preview/shots) — timeline render nastavlja', 'warn');
     }
     const db = state != null ? state : await readStoryState(ctx);
+    if (
+      runtime.selectedMarkerId &&
+      !(db.markers || []).some(
+        (marker) => String(marker.marker_id || '') === runtime.selectedMarkerId
+      )
+    ) {
+      runtime.selectedMarkerId = '';
+    }
     const model = storyModel(ctx, db);
     const virtualShotsPanel = q('[data-qnc-panel="story-virtual-shots"]');
     comp('story-tab-layout')?.update?.(q('[data-qnc-panel="story-tab-layout"]'), model, PLUGIN_CTX);
@@ -1508,6 +1699,20 @@ window.QNC = window.QNC || {};
       comp('story-virtual-shots')?.update?.(virtualShotsPanel, model, {
         ...PLUGIN_CTX,
         onSelect: (shotId) => selectVirtualShot(ctx, shotId),
+        onOpenClip: async (clip) => {
+          ctx.setStatus('Otvaram virtual-shot editor: ' + (clip?.clip_id || ''), 'busy');
+          if (!clip?.clip_id) return;
+          try {
+            await QNC.api('POST', '/api/media-pool/timeline/build', {
+              project_id: ctx.projectId,
+              clip_id: clip.clip_id,
+              frames: 10,
+            });
+          } catch (e) {
+            ctx.setStatus('Waveform: ' + (e?.message || e), 'err');
+          }
+        },
+        onSaveClip: (draft) => saveVirtualShotFromEditor(ctx, draft),
       });
     } else if (model.virtual_shots.length) {
       QNC.log('[Story] story-virtual-shots panel nije pronadjen za ' + model.virtual_shots.length + ' kadrova', 'err');
@@ -1575,6 +1780,37 @@ window.QNC = window.QNC || {};
     });
   }
 
+  async function nudgeSelectedMarker(ctx, direction) {
+    const db = snap();
+    const markerId = String(runtime.selectedMarkerId || '').trim();
+    if (!markerId) return false;
+    const marker = (db.markers || []).find(
+      (item) => String(item.marker_id || '') === markerId
+    );
+    if (!marker) {
+      runtime.selectedMarkerId = '';
+      return false;
+    }
+    const current = Number(marker.timeline_sec || 0);
+    if (current < 0.001) {
+      ctx.setStatus('Početni M marker je zaključan.', 'err');
+      return false;
+    }
+    const frame = 1 / 25;
+    const duration = Math.max(0, storyDuration(db));
+    const targetFrame = Math.round(current * 25) + (direction < 0 ? -1 : 1);
+    const target = Math.max(frame, Math.min(duration, targetFrame * frame));
+    if (Math.abs(target - current) < 0.0005) return false;
+    await runMutation(ctx, 'story.marker.update', {
+      marker_id: markerId,
+      timeline_sec: target,
+      label: String(marker.label || marker.tc || '').trim(),
+    });
+    await selectTimelineSecond(ctx, snap(), target);
+    ctx.setStatus('M marker: ' + secondsToTc(target, 25), 'ok');
+    return true;
+  }
+
   async function createCoverFromSelectedSlot(ctx) {
     const db = snap();
     let slotId = String(db.selected_slot_id || '').trim();
@@ -1626,9 +1862,6 @@ window.QNC = window.QNC || {};
     if (typeof QNC.keyboardShortcuts.load === 'function') {
       await QNC.keyboardShortcuts.load().catch(() => {});
     }
-    if (typeof QNC.keyboardShortcuts.applyForActiveProject === 'function') {
-      await QNC.keyboardShortcuts.applyForActiveProject().catch(() => {});
-    }
     if (unbindStoryShortcuts) {
       unbindStoryShortcuts();
       unbindStoryShortcuts = null;
@@ -1644,6 +1877,8 @@ window.QNC = window.QNC || {};
         add_off_segment: () => runMutation(ctx, 'story.part.create', { kind: 'offovi' }),
         add_ton_segment: () => runMutation(ctx, 'story.part.create', { kind: 'tonovi' }),
         play_pause: () => togglePlayback(ctx),
+        step_back_frame: () => nudgeSelectedMarker(ctx, -1),
+        step_forward_frame: () => nudgeSelectedMarker(ctx, 1),
         delete_part: () => deleteSelectedPart(ctx),
         step_prev_part: () => selectRelativePart(ctx, -1),
         step_next_part: () => selectRelativePart(ctx, 1),
@@ -1676,14 +1911,18 @@ window.QNC = window.QNC || {};
         runtime.playheadByPart = {};
         runtime.globalPlayheadSec = 0;
         runtime.storyVideoKey = '';
+        runtime.selectedMarkerId = '';
         stopPlayback(ctx, false);
+        QNC.storyVirtualRender?.release?.();
         runtime.previewOpen = false;
         runtime.state = {};
       });
 
       ctx.onShell('keyboard-shortcuts:changed', async () => {
         await bindStoryShortcuts(ctx);
-        await renderAll(ctx);
+        if (QNC.getActiveTab?.() === 'storyboard') {
+          await renderAll(ctx);
+        }
       });
 
       ctx.on('story.refresh', async () => {
@@ -1753,6 +1992,17 @@ window.QNC = window.QNC || {};
         await runMutation(ctx, 'story.marker.move', { marker_id: markerId, direction });
       });
 
+      ctx.on('story.marker.update', async (ev) => {
+        const markerId = String(ev.payload?.marker_id || '').trim();
+        const timelineSec = Number(ev.payload?.timeline_sec);
+        if (!markerId || !Number.isFinite(timelineSec)) return;
+        await runMutation(ctx, 'story.marker.update', {
+          marker_id: markerId,
+          timeline_sec: timelineSec,
+          label: String(ev.payload?.label || '').trim(),
+        });
+      });
+
       ctx.on('story.cover.create', async (ev) => {
         const db = snap();
         const slotId = String(ev.payload?.slot_id || db.selected_slot_id || '').trim();
@@ -1801,7 +2051,17 @@ window.QNC = window.QNC || {};
       });
 
       ctx.on('main_timeline.seek', async (ev) => {
+        const editor = storyEditorControls();
+        if (editor.editor && !editor.editor.hidden && String(ev.payload?.part_id || '') === editor.editor.dataset.clipId) {
+          const duration = Number(editor.player?.duration || editor.inEl?.max || 0);
+          if (editor.player && duration > 0) {
+            editor.player.currentTime = Math.max(0, Math.min(duration, Number(ev.payload?.ratio || 0) * duration));
+            editor.player.pause();
+          }
+          return;
+        }
         const db = snap();
+        runtime.selectedMarkerId = '';
         const ratio = Math.max(0, Math.min(1, Number(ev.payload?.ratio) || 0));
         const partId = String(ev.payload?.part_id || '').trim();
         if (runtime.playing) stopPlayback(ctx, true);
@@ -1855,6 +2115,13 @@ window.QNC = window.QNC || {};
         const markerId = String(ev.payload?.marker_id || '').trim();
         const marker = (db.markers || []).find((item) => String(item.marker_id || '') === markerId);
         if (!marker) return;
+        if (Number(marker.timeline_sec || 0) < 0.001) {
+          runtime.selectedMarkerId = '';
+          ctx.setStatus('Početni M marker je zaključan.', 'err');
+        } else {
+          runtime.selectedMarkerId = markerId;
+          ctx.setStatus('M marker odabran — pomakni ga tipkama ← i →.', 'ok');
+        }
         await selectTimelineSecond(ctx, db, Number(marker.timeline_sec || 0));
       });
 
@@ -1899,6 +2166,7 @@ window.QNC = window.QNC || {};
       });
 
       bindStoryShortcuts(ctx);
+      bindStoryEditorShortcuts();
 
       QNC.log('[Story] DB-first timeline v' + TIMELINE_STRUCTURE_V, 'ok');
     },
@@ -1930,6 +2198,10 @@ window.QNC = window.QNC || {};
       if (unbindStoryShortcuts) {
         unbindStoryShortcuts();
         unbindStoryShortcuts = null;
+      }
+      if (unbindStoryEditorShortcuts) {
+        unbindStoryEditorShortcuts();
+        unbindStoryEditorShortcuts = null;
       }
       ctx.teardown();
     },

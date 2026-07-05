@@ -192,10 +192,30 @@ window.QNC = window.QNC || {};
     });
     const pool = inWindow.length ? inWindow : all;
     const limit = Math.max(1, Number(maxSlots) || pool.length);
+    if (hasWindow && all.length) {
+      return Array.from({ length: limit }, (_, slot) => {
+        const ratio = limit > 1 ? slot / (limit - 1) : 0;
+        const target = inS + (end - inS) * ratio;
+        const pick = all.reduce((best, frame) => {
+          if (!best) return frame;
+          return Math.abs((Number(frame?.seek_sec) || 0) - target) <
+            Math.abs((Number(best?.seek_sec) || 0) - target)
+            ? frame
+            : best;
+        }, null);
+        return {
+          frame_index: Number(pick?.frame_index ?? pick?.index ?? slot),
+          seek_sec: Math.max(0, target - inS),
+          source_seek_sec: target,
+          url: String(pick?.url || '').trim(),
+        };
+      }).filter((frame) => frame.url);
+    }
     if (pool.length <= limit) {
       return pool.map((frame, index) => ({
         frame_index: Number(frame?.frame_index ?? frame?.index ?? index),
-        seek_sec: Number(frame?.seek_sec) || 0,
+        seek_sec: Math.max(0, (Number(frame?.seek_sec) || 0) - inS),
+        source_seek_sec: Number(frame?.seek_sec) || 0,
         url: String(frame?.url || '').trim(),
       }));
     }
@@ -203,7 +223,8 @@ window.QNC = window.QNC || {};
       const pick = pool[Math.round((slot / Math.max(1, limit - 1)) * (pool.length - 1))];
       return {
         frame_index: Number(pick?.frame_index ?? pick?.index ?? slot),
-        seek_sec: Number(pick?.seek_sec) || 0,
+        seek_sec: Math.max(0, (Number(pick?.seek_sec) || 0) - inS),
+        source_seek_sec: Number(pick?.seek_sec) || 0,
         url: String(pick?.url || '').trim(),
       };
     }).filter((frame) => frame.url);

@@ -7,8 +7,7 @@ use crate::filmstrip::clip_filmstrip_snapshot;
 
 use crate::frame_time::{
     duration_color_key_from_frames, duration_frames, frame_to_seconds,
-    seconds_frames_label_from_frames, snap_seconds_to_frame, seconds_to_frame,
-    seconds_to_timecode,
+    seconds_frames_label_from_frames, seconds_to_frame, seconds_to_timecode, snap_seconds_to_frame,
 };
 use crate::project::db::{now_str, open_project, ProjectPaths};
 
@@ -21,7 +20,8 @@ use super::markers::{
     delete_markers_for_part, ensure_marker_schema, ensure_materialized_slots,
     finalize_story_mutation, marker_slots_snapshot, markers_snapshot,
     move_marker as move_marker_row, resolve_marker_timeline_sec,
-    select_marker_slot as select_marker_slot_row, timeline_duration_from_parts, TIMELINE_EPS,
+    select_marker_slot as select_marker_slot_row, timeline_duration_from_parts,
+    update_marker as update_marker_row, TIMELINE_EPS,
 };
 
 #[derive(Default)]
@@ -1057,6 +1057,19 @@ pub fn move_marker(
     load_snapshot(paths, &conn, pid).map_err(|e| e.to_string())
 }
 
+pub fn update_marker(
+    paths: &ProjectPaths,
+    project_id: &str,
+    marker_id: &str,
+    timeline_sec: f64,
+    label: Option<&str>,
+) -> Result<Value, String> {
+    let pid = project_id.trim();
+    let conn = open_project(paths, pid).map_err(|error| error.to_string())?;
+    update_marker_row(&conn, marker_id, timeline_sec, label)?;
+    load_snapshot(paths, &conn, pid).map_err(|error| error.to_string())
+}
+
 pub fn select_marker_slot(
     paths: &ProjectPaths,
     project_id: &str,
@@ -1278,7 +1291,74 @@ mod tests {
         );
         let with_marker =
             create_marker(&paths, project_id, None, Some(&part_id), None, Some(2.0)).unwrap();
-        let slot_id = with_marker
+        let marker_id = with_marker
+            .get("markers")
+            .and_then(|v| v.as_array())
+            .and_then(|markers| {
+                markers
+                    .iter()
+                    .find(|marker| marker.get("timeline_sec").and_then(Value::as_f64) == Some(2.0))
+            })
+            .and_then(|marker| marker.get("marker_id"))
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_string();
+        let updated_marker =
+            update_marker(&paths, project_id, &marker_id, 1.5, Some("Prijelaz")).unwrap();
+        let marker = updated_marker
+            .get("markers")
+            .and_then(Value::as_array)
+            .and_then(|markers| {
+                markers.iter().find(|marker| {
+                    marker.get("marker_id").and_then(Value::as_str) == Some(marker_id.as_str())
+                })
+            })
+            .unwrap();
+        assert_eq!(
+            marker.get("timeline_sec").and_then(Value::as_f64),
+            Some(1.5)
+        );
+        assert_eq!(
+            marker.get("label").and_then(Value::as_str),
+            Some("Prijelaz")
+        );
+        let start_marker_id = updated_marker
+            .get("markers")
+            .and_then(Value::as_array)
+            .and_then(|markers| {
+                markers
+                    .iter()
+                    .find(|marker| marker.get("timeline_sec").and_then(Value::as_f64) == Some(0.0))
+            })
+            .and_then(|marker| marker.get("marker_id"))
+            .and_then(Value::as_str)
+            .unwrap();
+        assert!(update_marker(
+            &paths,
+            project_id,
+            start_marker_id,
+            0.5,
+            Some("Nedopušteno")
+        )
+        .is_err());
+        let with_second_marker =
+            create_marker(&paths, project_id, Some(1.8), None, Some("Drugi"), None).unwrap();
+        assert!(update_marker(&paths, project_id, &marker_id, 1.8, Some("Kolizija")).is_err());
+        let second_marker_id = with_second_marker
+            .get("markers")
+            .and_then(Value::as_array)
+            .and_then(|markers| {
+                markers
+                    .iter()
+                    .find(|marker| marker.get("timeline_sec").and_then(Value::as_f64) == Some(1.8))
+            })
+            .and_then(|marker| marker.get("marker_id"))
+            .and_then(Value::as_str)
+            .unwrap();
+        delete_marker(&paths, project_id, second_marker_id).unwrap();
+        let restored_marker =
+            update_marker(&paths, project_id, &marker_id, 2.0, Some("Prijelaz")).unwrap();
+        let slot_id = restored_marker
             .get("marker_slots")
             .and_then(|v| v.as_array())
             .and_then(|slots| slots.first())

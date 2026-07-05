@@ -11,6 +11,10 @@ release/
 *.dylib
 *.pdb
 
+# Local AI runtimes and model weights
+/tools/whisper/
+/models/*.bin
+
 # Node.js (ako koristiš)
 node_modules/
 npm-debug.log

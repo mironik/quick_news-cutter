@@ -1,0 +1,44 @@
+.qnc-qstory-part-editor {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.35rem;
+  padding: 0.5rem 0.65rem;
+  min-height: 8rem;
+}
+
+.qnc-qstory-editor-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
+}
+
+.qnc-qstory-editor-empty {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+}
+
+.qnc-qstory-editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.qnc-qstory-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+}
+
+.qnc-qstory-field input,
+.qnc-qstory-field textarea,
+.qnc-qstory-field select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.qnc-qstory-editor-form[hidden],
+.qnc-qstory-editor-empty.hidden {
+  display: none !important;
+}

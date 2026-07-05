@@ -1,10 +1,12 @@
 use serde_json::{json, Value};
 
-use crate::filmstrip::{get_filmstrip, list_frames_for_clip, sync_filmstrip_from_disk};
+use crate::filmstrip::{
+    get_filmstrip, list_frames_for_clip, sync_filmstrip_from_disk, waveform_snapshot,
+};
 use crate::project::db::{ensure_project_dirs, now_str, ProjectPaths};
 
 use super::db::{open_db, pool_summary, sync_pool_from_ingest_db};
-use super::ingest_db::read_imported_clips;
+use super::ingest_db::{pending_import_count, read_imported_clips};
 use super::transcripts::clip_has_transcript;
 
 fn url_encode(raw: &str) -> String {
@@ -126,11 +128,18 @@ pub fn list_clips_enriched(paths: &ProjectPaths, project_id: &str) -> Result<Val
         } else if let Some(obj) = clip.as_object_mut() {
             obj.insert("filmstrip_status".into(), json!("missing"));
         }
+        if let Some(obj) = clip.as_object_mut() {
+            obj.insert(
+                "waveform".into(),
+                waveform_snapshot(paths, project_id, &clip_id),
+            );
+        }
         clips.push(clip);
     }
     Ok(json!({
         "clips": clips,
         "summary": pool_summary(&clips),
+        "import_pending_count": pending_import_count(paths, project_id)?,
     }))
 }
 
@@ -145,6 +154,7 @@ fn clip_signature(clip: &Value) -> String {
         "transcript_status": clip.get("transcript_status").cloned().unwrap_or(json!("")),
         "filmstrip_status": clip.get("filmstrip_status").cloned().unwrap_or(json!("missing")),
         "filmstrip_error": clip.get("filmstrip_error").cloned().unwrap_or(json!("")),
+        "waveform": clip.get("waveform").cloned().unwrap_or(json!({})),
         "fps": clip.get("fps").cloned().unwrap_or(json!(0)),
         "timeline_duration_sec": clip.get("timeline_duration_sec").cloned().unwrap_or(json!(0)),
         "timeline_seeks": seeks,
@@ -244,6 +254,10 @@ pub fn list_incremental_updates(paths: &ProjectPaths, project_id: &str) -> Resul
         "clips": changed,
         "removed_clip_ids": removed,
         "summary": data.get("summary").cloned().unwrap_or(json!({})),
+        "import_pending_count": data
+            .get("import_pending_count")
+            .cloned()
+            .unwrap_or(json!(0)),
     }))
 }
 

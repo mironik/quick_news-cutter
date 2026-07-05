@@ -8,7 +8,7 @@
 |--|--|
 | **Kod** | **Tvoj PC / Mac / Linux** — `Projects/quick_news_cutter` |
 | **Jetson / v1** | samo **referenca za čitanje** — ne write target |
-| **AI** | **kasnije** (uključujući Jetson AI); core bez AI sada |
+| **AI** | opcionalni lokalni ASR preko `whisper.cpp`; core radi i bez AI |
 
 Pravila: [docs/development-policy.md](docs/development-policy.md) · DB-first: [docs/architecture-db-first.md](docs/architecture-db-first.md)
 
@@ -34,6 +34,8 @@ Instalacija Rusta (jednom): [https://rustup.rs](https://rustup.rs)
 GUI: **http://127.0.0.1:8001/app** (default bind localhost; LAN: `QNC_BIND_HOST=0.0.0.0`)
 
 Detalji: [qnc-host/README.md](qnc-host/README.md)
+
+Lokalni ASR bez Pythona: [docs/asr-local.md](docs/asr-local.md)
 
 **Runtime:** samo Rust `qnc-host` + SQLite + JS plugini. Legacy Python stack (FastAPI, `shell/*.py`, pytest) uklonjen iz repoa.
 
@@ -95,7 +97,7 @@ QNC radi na **Windows, macOS i Linux** — bilo koje računalo.
 | Shell + project + komponente | ✓ | — |
 | Lokalni ingest (folder) | ✓ | — |
 | Remote ingest | — | `QNC_INGEST_REMOTE=1` |
-| AI (ASR, …) | — | `QNC_AI_ENABLED=1` + plugin |
+| AI (ASR) | lokalni `whisper.cpp` kada je konfiguriran | `QNC_AI_ENABLED`, `QNC_WHISPER_CLI`, `QNC_WHISPER_MODEL` |
 | HW video encode | — | `QNC_HW_ENCODE=1` + plugin |
 
 **Runtime** (`GET /api/shell/runtime`):
@@ -109,7 +111,7 @@ QNC radi na **Windows, macOS i Linux** — bilo koje računalo.
 cp data/shell_config.network-presets.example.json data/shell_config.json
 ```
 
-AI i GPU se **ne učitavaju** pri startu.
+ASR je opcionalan i ne blokira start. Runtime ga aktivira tek kada su `whisper-cli`, model i FFmpeg dostupni.
 
 ## API
 

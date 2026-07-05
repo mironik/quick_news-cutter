@@ -92,6 +92,23 @@ pub fn read_imported_clips(paths: &ProjectPaths, project_id: &str) -> Result<Vec
     Ok(rows)
 }
 
+pub fn pending_import_count(paths: &ProjectPaths, project_id: &str) -> Result<i64, String> {
+    let conn = match open_ingest_readonly(paths, project_id) {
+        Ok(conn) => conn,
+        Err(_) => return Ok(0),
+    };
+    if !table_exists(&conn, "ingest_assets")? {
+        return Ok(0);
+    }
+    conn.query_row(
+        "SELECT COUNT(*) FROM ingest_assets
+         WHERE import_status IN ('queued', 'processing')",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(|error| error.to_string())
+}
+
 fn empty_to_null(value: &str) -> Value {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -189,4 +206,42 @@ fn repair_proxy_asset_index(
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_import_count_reads_queued_and_processing_assets() {
+        let root = std::env::temp_dir().join(format!(
+            "qnc_media_pool_pending_import_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = ProjectPaths {
+            data_dir: root.join("data"),
+            projects_root: root.join("projects"),
+            seed_path: root.join("seed.json"),
+        };
+        let project_id = "pending_import_project";
+        let conn = open_ingest(&paths, project_id).unwrap();
+        for (clip_id, status) in [
+            ("clip_queued", "queued"),
+            ("clip_processing", "processing"),
+            ("clip_imported", "imported"),
+            ("clip_error", "error"),
+        ] {
+            conn.execute(
+                "INSERT INTO ingest_assets (source_id, clip_id, name, import_status)
+                 VALUES ('source', ?1, ?1, ?2)",
+                params![clip_id, status],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        assert_eq!(pending_import_count(&paths, project_id).unwrap(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

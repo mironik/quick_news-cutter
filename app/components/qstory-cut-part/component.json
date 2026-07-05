@@ -1,0 +1,33 @@
+{
+  "component_id": "qstory-main-timeline",
+  "global_id": "qstory-main-timeline",
+  "version": "1.6.4",
+  "source_plugin_id": "qstory",
+  "kind": "panel",
+  "description": "Main timeline root element for one QStory segment.",
+  "embeddable": true,
+  "portable": true,
+  "path": "/app/components/qstory-cut-part/component.html",
+  "package": "/app/components/qstory-cut-part",
+  "assets": {
+    "css": ["/app/components/qstory-cut-part/component.css"],
+    "js": ["/app/components/qstory-cut-part/component.js"]
+  },
+  "variants": {},
+  "contract": {
+    "version": 1,
+    "inputs": ["project_id", "part_id", "clip_id", "in_seconds", "out_seconds", "type", "mode", "focused", "selected", "playing", "show_playhead", "duration_sec", "fps", "playhead_ratio", "playhead_pct", "tracks", "filmstrip_frames", "frames", "waveform", "marker_slots", "slots", "covers", "markers", "in_out_ranges", "timeline_pins", "segments", "audio", "labels", "actions"],
+    "slots": ["inner", "track", "progress", "in-out-ranges", "timeline-pins", "playhead", "track-stack", "audio-1", "audio-1-label", "audio-1-segments", "video-block", "video-area", "filmstrip", "video-empty", "marker-slots", "cover-layer", "segment-layer", "video-markers", "audio-2", "audio-2-label", "audio-2-segments"],
+    "events": [
+      { "action": "qstory_main_timeline.seek", "payload": { "part_id": "string", "clip_id": "string", "ratio": "number", "seconds": "number", "frame": "number", "tc": "string", "fps": "number" } },
+      { "action": "qstory_main_timeline.slot.select", "payload": { "part_id": "string", "slot_id": "string", "slot_index": "number" } },
+      { "action": "qstory_main_timeline.cover.select", "payload": { "part_id": "string", "cover_id": "string" } },
+      { "action": "qstory_main_timeline.marker.select", "payload": { "part_id": "string", "marker_id": "string" } },
+      { "action": "qstory_main_timeline.delete", "payload": { "id": "string", "mode": "string", "kind": "string", "clip_id": "string" } }
+    ],
+    "backend_actions": [],
+    "requires": ["QNC.componentBus"],
+    "requires_components": [],
+    "owns_state": false
+  }
+}

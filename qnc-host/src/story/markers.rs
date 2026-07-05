@@ -146,7 +146,7 @@ pub fn marker_json(row: &StoryMarkerRow, _parts: &[StoryPartRow]) -> Value {
         "marker_id": row.marker_id,
         "timeline_sec": row.timeline_sec,
         "tc": tc,
-        "label": tc,
+        "label": row.label,
         "sort_index": row.sort_index,
         "origin_part_id": row.origin_part_id,
         "origin_local_sec": row.origin_local_sec,
@@ -352,7 +352,7 @@ pub fn finalize_story_mutation(conn: &Connection) -> rusqlite::Result<()> {
 pub fn create_marker(
     conn: &Connection,
     timeline_sec: f64,
-    _label: Option<&str>,
+    label: Option<&str>,
     origin_part_id: Option<&str>,
     origin_local_sec: Option<f64>,
 ) -> Result<(), String> {
@@ -373,7 +373,11 @@ pub fn create_marker(
     let now = crate::project::db::now_str();
     let origin_part_id = origin_part_id.unwrap_or("").trim();
     let tc = seconds_to_timecode(timeline_sec, 25.0);
-    let label = tc.clone();
+    let label = label
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(&tc)
+        .to_string();
     conn.execute(
         "INSERT INTO story_markers
             (marker_id, timeline_sec, tc, label, sort_index, origin_part_id, origin_local_sec, created_at, updated_at)
@@ -409,6 +413,63 @@ pub fn delete_marker(conn: &Connection, marker_id: &str) -> Result<(), String> {
     finalize_story_mutation(conn).map_err(|e| e.to_string())
 }
 
+pub fn update_marker(
+    conn: &Connection,
+    marker_id: &str,
+    timeline_sec: f64,
+    label: Option<&str>,
+) -> Result<(), String> {
+    let marker_id = marker_id.trim();
+    if marker_id.is_empty() {
+        return Err("marker_id required".into());
+    }
+    let timeline_sec = round3(timeline_sec);
+    if !timeline_sec.is_finite() || timeline_sec < 0.0 {
+        return Err("timeline_sec must be >= 0".into());
+    }
+    let duration =
+        timeline_duration_from_parts(&list_parts(conn).map_err(|error| error.to_string())?);
+    if timeline_sec > duration + TIMELINE_EPS {
+        return Err(format!(
+            "M marker mora biti unutar trajanja storyja ({duration:.3} s)."
+        ));
+    }
+    let markers = list_markers(conn).map_err(|error| error.to_string())?;
+    let marker = markers
+        .iter()
+        .find(|marker| marker.marker_id == marker_id)
+        .ok_or_else(|| format!("marker not found: {marker_id}"))?;
+    if marker.timeline_sec < TIMELINE_EPS {
+        return Err("Početni M marker je zaključan.".into());
+    }
+    if markers.iter().any(|other| {
+        other.marker_id != marker_id && (other.timeline_sec - timeline_sec).abs() < TIMELINE_EPS
+    }) {
+        return Err(format!(
+            "marker already exists at timeline_sec={timeline_sec}"
+        ));
+    }
+    let tc = seconds_to_timecode(timeline_sec, 25.0);
+    let label = label
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(marker.label.as_str());
+    conn.execute(
+        "UPDATE story_markers
+         SET timeline_sec = ?1, tc = ?2, label = ?3, updated_at = ?4
+         WHERE marker_id = ?5",
+        params![
+            timeline_sec,
+            tc,
+            label,
+            crate::project::db::now_str(),
+            marker_id
+        ],
+    )
+    .map_err(|error| error.to_string())?;
+    finalize_story_mutation(conn).map_err(|error| error.to_string())
+}
+
 pub fn move_marker(conn: &Connection, marker_id: &str, direction: &str) -> Result<(), String> {
     let marker_id = marker_id.trim();
     if marker_id.is_empty() {
@@ -437,17 +498,29 @@ pub fn move_marker(conn: &Connection, marker_id: &str, direction: &str) -> Resul
     let b_id = markers[swap_with].marker_id.clone();
     let a_sec = markers[idx].timeline_sec;
     let b_sec = markers[swap_with].timeline_sec;
+    let a_old_tc = seconds_to_timecode(a_sec, 25.0);
+    let b_old_tc = seconds_to_timecode(b_sec, 25.0);
     let a_tc = seconds_to_timecode(b_sec, 25.0);
     let b_tc = seconds_to_timecode(a_sec, 25.0);
+    let a_label = if markers[idx].label == a_old_tc {
+        a_tc.clone()
+    } else {
+        markers[idx].label.clone()
+    };
+    let b_label = if markers[swap_with].label == b_old_tc {
+        b_tc.clone()
+    } else {
+        markers[swap_with].label.clone()
+    };
     let now = crate::project::db::now_str();
     conn.execute(
         "UPDATE story_markers SET timeline_sec = ?1, tc = ?2, label = ?3, updated_at = ?4 WHERE marker_id = ?5",
-        params![b_sec, a_tc, a_tc, now, a_id],
+        params![b_sec, a_tc, a_label, now, a_id],
     )
     .map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE story_markers SET timeline_sec = ?1, tc = ?2, label = ?3, updated_at = ?4 WHERE marker_id = ?5",
-        params![a_sec, b_tc, b_tc, now, b_id],
+        params![a_sec, b_tc, b_label, now, b_id],
     )
     .map_err(|e| e.to_string())?;
     finalize_story_mutation(conn).map_err(|e| e.to_string())

@@ -188,6 +188,23 @@
   opacity: 0.82;
 }
 
+.main-timeline-audio-wave.has-real-waveform {
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+  -webkit-mask-image: none;
+  mask-image: none;
+  opacity: 0.95;
+}
+
+.main-timeline-audio-wave.is-unavailable {
+  background: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  opacity: 0.2;
+}
+
 .main-timeline-track-label {
   position: absolute;
   z-index: 2;
@@ -614,6 +631,17 @@
   flex-direction: column;
   align-items: center;
   color: #ff9f0a;
+}
+
+.main-timeline-pin-marker {
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+.main-timeline-pin-marker.is-selected .main-timeline-pin-label {
+  color: #111;
+  background: #ff9f0a;
+  box-shadow: 0 0 0 2px rgba(255, 159, 10, 0.35);
 }
 
 .main-timeline-pin.is-start {

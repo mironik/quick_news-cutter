@@ -7,6 +7,7 @@ window.QNC = window.QNC || {};
   const SCOPE_LABELS = {
     media_pool: 'Media Pool',
     storyboard: 'Story',
+    qstoryboard: 'QStory',
     timeline_modal: 'Timeline (prozor)',
     off: 'OFF modul',
   };

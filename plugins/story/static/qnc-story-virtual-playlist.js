@@ -21,8 +21,11 @@ window.QNC = window.QNC || {};
     urls: [],
     duration: 0,
     projectId: '',
+    snapshotKey: '',
   };
 
+  let latestSnapshot = null;
+  let latestProjectId = '';
   let pool = [];
   let prefetchLinks = [];
   let boundPanel = null;
@@ -176,6 +179,33 @@ window.QNC = window.QNC || {};
     };
   }
 
+  function snapshotKey(db, projectId) {
+    const compact = {
+      project_id: String(projectId || db?.project_id || '').trim(),
+      parts: (Array.isArray(db?.parts) ? db.parts : []).map((part) => ({
+        id: part.part_id,
+        kind: part.kind,
+        clip: part.clip_id,
+        in: part.in_seconds,
+        out: part.out_seconds,
+      })),
+      covers: (Array.isArray(db?.covers) ? db.covers : []).map((cover) => ({
+        id: cover.cover_id,
+        shot: cover.virtual_shot_id,
+        clip: cover.clip_id,
+        start: cover.timeline_start_sec,
+        end: cover.timeline_end_sec,
+        in: cover.in_seconds,
+      })),
+      shots: (Array.isArray(db?.virtual_shots) ? db.virtual_shots : []).map((shot) => ({
+        id: shot.shot_id,
+        clip: shot.clip_id,
+        fps: shot.fps,
+      })),
+    };
+    return JSON.stringify(compact);
+  }
+
   function clearPrefetchLinks() {
     prefetchLinks.forEach((link) => link.remove());
     prefetchLinks = [];
@@ -265,6 +295,7 @@ window.QNC = window.QNC || {};
     session.urls = [];
     session.duration = 0;
     session.projectId = '';
+    session.snapshotKey = '';
     clearPrefetchLinks();
     disposePool();
     if (stopTimer) {
@@ -273,14 +304,36 @@ window.QNC = window.QNC || {};
     }
   }
 
+  function rememberSnapshot(db, projectId) {
+    const pid = String(projectId || db?.project_id || '').trim();
+    if (!db || !pid) return '';
+    latestSnapshot = db;
+    latestProjectId = pid;
+    return snapshotKey(db, pid);
+  }
+
   async function prepareFromSnapshot(db, projectId) {
+    const key = rememberSnapshot(db, projectId);
+    if (!key) {
+      return { project_id: '', cards: [], urls: [], duration: 0 };
+    }
+    const pid = String(projectId || db?.project_id || latestProjectId || '').trim();
+    if (session.active && session.projectId === pid && session.snapshotKey === key) {
+      return {
+        project_id: session.projectId,
+        cards: session.cards,
+        urls: session.urls,
+        duration: session.duration,
+      };
+    }
     const token = (session.token += 1);
-    const playlist = buildRenderPlaylist(db, projectId);
+    const playlist = buildRenderPlaylist(db, pid);
     session.active = true;
     session.cards = playlist.cards;
     session.urls = playlist.urls;
     session.duration = playlist.duration;
     session.projectId = playlist.project_id;
+    session.snapshotKey = key;
 
     QNC.log?.(
       '[Story virtual playlist] ' +
@@ -297,14 +350,8 @@ window.QNC = window.QNC || {};
     return playlist;
   }
 
-  async function fetchSnapshot(projectId) {
-    const pid = String(projectId || '').trim();
-    if (!pid) return null;
-    const res = await fetch('/api/story/state?project_id=' + encodeURIComponent(pid) + '&_=' + Date.now(), {
-      cache: 'no-store',
-    });
-    if (!res.ok) return null;
-    return res.json();
+  function setSnapshot(db, projectId) {
+    return !!rememberSnapshot(db, projectId);
   }
 
   function activeProjectId() {
@@ -342,9 +389,9 @@ window.QNC = window.QNC || {};
     if (!isStoryVideo(ev.target)) return;
     const projectId = activeProjectId();
     if (!projectId) return;
+    if (!latestSnapshot || latestProjectId !== projectId) return;
     try {
-      const db = await fetchSnapshot(projectId);
-      if (db) await prepareFromSnapshot(db, projectId);
+      await prepareFromSnapshot(latestSnapshot, projectId);
     } catch (e) {
       QNC.log?.('[Story virtual playlist] ' + (e?.message || e), 'warn');
     }
@@ -383,6 +430,7 @@ window.QNC = window.QNC || {};
   QNC.storyVirtualRender = {
     buildRenderPlaylist,
     prepareFromSnapshot,
+    setSnapshot,
     release,
     getSession: () => ({
       active: session.active,
@@ -390,6 +438,7 @@ window.QNC = window.QNC || {};
       card_count: session.cards.length,
       url_count: session.urls.length,
       project_id: session.projectId,
+      snapshot_key: session.snapshotKey,
     }),
   };
 

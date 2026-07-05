@@ -27,18 +27,28 @@ pub fn get_transcript(
 }
 
 fn get_transcript_conn(conn: &Connection, clip_id: &str) -> Result<Option<Value>, String> {
-    let row: Option<(String, String)> = conn
+    let row: Option<(String, String, String)> = conn
         .query_row(
-            "SELECT status, text_body FROM clip_transcripts WHERE clip_id = ?1",
+            "SELECT status, text_body, COALESCE(transcript_json, '{}')
+             FROM clip_transcripts WHERE clip_id = ?1",
             params![clip_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .ok();
-    let Some((status, text)) = row else {
+    let Some((status, text, transcript_json)) = row else {
         return Ok(None);
     };
     if status != "complete" {
         return Ok(None);
+    }
+    if let Ok(transcript) = serde_json::from_str::<Value>(&transcript_json) {
+        if transcript
+            .get("segments")
+            .and_then(Value::as_array)
+            .is_some()
+        {
+            return Ok(Some(transcript));
+        }
     }
     let mut stmt = conn
         .prepare(
@@ -86,14 +96,17 @@ fn save_transcript_conn(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    let transcript_json = transcript.to_string();
     conn.execute(
-        "INSERT INTO clip_transcripts (clip_id, status, text_body, updated_at)
-         VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO clip_transcripts
+            (clip_id, status, text_body, transcript_json, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(clip_id) DO UPDATE SET
            status = excluded.status,
            text_body = excluded.text_body,
+           transcript_json = excluded.transcript_json,
            updated_at = excluded.updated_at",
-        params![clip_id, status, text, now],
+        params![clip_id, status, text, transcript_json, now],
     )
     .map_err(|e| e.to_string())?;
     conn.execute(
@@ -157,4 +170,42 @@ pub fn migrate_transcript_files(
         save_transcript_conn(conn, name, "complete", &parsed)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transcript_round_trip_preserves_translation_metadata() {
+        let base = std::env::temp_dir().join(format!(
+            "qnc_transcript_metadata_test_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let paths = ProjectPaths {
+            data_dir: base.join("data"),
+            projects_root: base.join("projects"),
+            seed_path: base.join("seed.json"),
+        };
+        let transcript = json!({
+            "text": "Dobar dan.",
+            "source_text": "Good afternoon.",
+            "language": "hr",
+            "source_language": "en",
+            "translated": true,
+            "translation_model": "translategemma:4b",
+            "segments": [{
+                "start": 1.0,
+                "end": 2.0,
+                "text": "Dobar dan.",
+                "source_text": "Good afternoon."
+            }]
+        });
+        save_transcript(&paths, "project", "clip", "complete", &transcript).unwrap();
+        let loaded = get_transcript(&paths, "project", "clip")
+            .unwrap()
+            .expect("saved transcript");
+        assert_eq!(loaded, transcript);
+        let _ = std::fs::remove_dir_all(base);
+    }
 }

@@ -103,7 +103,7 @@ fn ffmpeg_candidates() -> Vec<PathBuf> {
     out
 }
 
-fn resolve_ffmpeg() -> Option<PathBuf> {
+pub(crate) fn resolve_ffmpeg() -> Option<PathBuf> {
     static CACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
     CACHE
         .get_or_init(|| {

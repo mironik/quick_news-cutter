@@ -6,7 +6,7 @@
   "position": "normal",
   "entry_js": "/plugins/media_pool/static/qnc-media-pool.js",
   "entry_css": "/plugins/media_pool/static/qnc-media-pool.css",
-  "asset_version": 70,
+  "asset_version": 76,
   "panel_id": "panel-pool",
   "api_namespace": "/api/media-pool",
   "storage": "media_pool",
@@ -102,6 +102,12 @@
         "writes": ["virtual_shots"]
       },
       {
+        "action": "virtual-shot.update",
+        "method": "POST",
+        "path": "/api/media-pool/virtual-shot/update",
+        "writes": ["virtual_shots"]
+      },
+      {
         "action": "virtual-shot.delete",
         "method": "DELETE",
         "path": "/api/media-pool/virtual-shot/{shot_id}",
@@ -118,6 +124,25 @@
         "method": "GET",
         "path": "/api/media-pool/transcript",
         "reads": ["clip_transcripts", "clip_transcript_segments"]
+      },
+      {
+        "action": "transcription.run",
+        "method": "POST",
+        "path": "/api/ai-search/transcribe-stream",
+        "writes": ["clip_transcripts", "clip_transcript_segments"]
+      },
+      {
+        "action": "translation.run",
+        "method": "POST",
+        "path": "/api/ai-search/translate-transcript",
+        "reads": ["clip_transcripts", "clip_transcript_segments"],
+        "writes": ["clip_transcripts", "clip_transcript_segments"]
+      },
+      {
+        "action": "translation.health",
+        "method": "GET",
+        "path": "/api/translation/health",
+        "reads": []
       }
     ],
     "jobs": [

@@ -10,10 +10,10 @@ use serde_json::{json, Value};
 use crate::app_state::AppState;
 use crate::filmstrip::{
     frame_path_for_index, frame_path_for_seek, get_filmstrip, list_frames_for_clip,
-    sync_filmstrip_from_disk,
+    sync_filmstrip_from_disk, waveform_path_for_channel, waveform_ready, waveform_snapshot,
 };
 use crate::ingest::thumb::extract_poster_jpeg_at_seek;
-use crate::media_pool::db::{add_virtual_shot, list_virtual_shots};
+use crate::media_pool::db::{add_virtual_shot, list_virtual_shots, update_virtual_shot};
 use crate::media_pool::ingest_db::proxy_path_for_clip;
 use crate::media_pool::store::{
     list_clips_enriched, list_incremental_updates, mark_displayed_clips, mark_filmstrip_building,
@@ -86,6 +86,19 @@ struct FilmstripQuery {
     clip_id: String,
 }
 
+#[derive(serde::Deserialize)]
+struct WaveformQuery {
+    #[serde(default)]
+    project_id: String,
+    clip_id: String,
+    #[serde(default = "default_waveform_channel")]
+    channel: u8,
+}
+
+fn default_waveform_channel() -> u8 {
+    1
+}
+
 const MAX_TIMELINE_FRAMES: u32 = 24;
 
 /// 0 or missing (serde default) → 10; otherwise clamp to 1..=24.
@@ -102,6 +115,15 @@ struct VirtualShotBody {
     #[serde(default)]
     project_id: String,
     clip_id: String,
+    in_seconds: f64,
+    out_seconds: f64,
+}
+
+#[derive(serde::Deserialize)]
+struct VirtualShotUpdateBody {
+    #[serde(default)]
+    project_id: String,
+    shot_id: String,
     in_seconds: f64,
     out_seconds: f64,
 }
@@ -137,8 +159,14 @@ pub fn router() -> Router<AppState> {
         .route("/api/media-pool/media", get(api_media))
         .route("/api/media-pool/thumbnail", get(api_thumbnail))
         .route("/api/media-pool/filmstrip", get(api_filmstrip))
+        .route("/api/media-pool/waveform", get(api_waveform))
+        .route("/api/media-pool/waveform/status", get(api_waveform_status))
         .route("/api/media-pool/timeline/build", post(api_timeline_build))
         .route("/api/media-pool/virtual-shot", post(api_virtual_shot))
+        .route(
+            "/api/media-pool/virtual-shot/update",
+            post(api_virtual_shot_update),
+        )
         .route(
             "/api/media-pool/virtual-shot/{shot_id}/thumb",
             get(api_virtual_shot_thumb),
@@ -147,6 +175,41 @@ pub fn router() -> Router<AppState> {
             "/api/media-pool/virtual-shot/{shot_id}",
             delete(api_virtual_shot_delete),
         )
+}
+
+async fn api_waveform(
+    State(app): State<AppState>,
+    Query(q): Query<WaveformQuery>,
+) -> Result<Response, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &q.project_id)?;
+    let clip_id = q.clip_id.trim();
+    if clip_id.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "clip_id je prazan".into()));
+    }
+    let path = waveform_path_for_channel(
+        &app.project.paths,
+        &pid,
+        clip_id,
+        if q.channel == 2 { 2 } else { 1 },
+    )
+    .ok_or((StatusCode::NOT_FOUND, "waveform nije spreman".into()))?;
+    serve_file(path, None).await
+}
+
+async fn api_waveform_status(
+    State(app): State<AppState>,
+    Query(q): Query<FilmstripQuery>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &q.project_id)?;
+    let clip_id = q.clip_id.trim();
+    if clip_id.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "clip_id je prazan".into()));
+    }
+    Ok(Json(json!({
+        "project_id": pid,
+        "clip_id": clip_id,
+        "waveform": waveform_snapshot(&app.project.paths, &pid, clip_id),
+    })))
 }
 
 async fn api_filmstrip(
@@ -210,6 +273,10 @@ async fn api_clips(
         "project_id": pid,
         "clips": clips,
         "summary": data.get("summary").cloned().unwrap_or(json!({})),
+        "import_pending_count": data
+            .get("import_pending_count")
+            .cloned()
+            .unwrap_or(json!(0)),
         "virtual_shots": virtual_shots,
         "workflow": workflow,
     })))
@@ -361,10 +428,22 @@ async fn api_timeline_build(
             .and_then(|v| v.as_str())
             .unwrap_or("");
         if st == "ready" {
+            if !waveform_ready(&app.project.paths, &pid, clip_id) {
+                let media = if body.media_path.trim().is_empty() {
+                    proxy_path_for_clip(&app.project.paths, &pid, clip_id)
+                } else {
+                    Some(std::path::PathBuf::from(body.media_path.trim()))
+                }
+                .filter(|p| p.is_file());
+                if let Some(path) = media {
+                    app.filmstrip.enqueue(&pid, clip_id, &path, frames);
+                }
+            }
             return Ok(Json(json!({
                 "status": "ready",
                 "clip_id": clip_id,
                 "filmstrip": existing,
+                "waveform": waveform_snapshot(&app.project.paths, &pid, clip_id),
             })));
         }
         if st == "building" {
@@ -423,6 +502,25 @@ async fn api_virtual_shot(
         "shot": shot,
         "virtual_shots": virtual_shots,
     })))
+}
+
+async fn api_virtual_shot_update(
+    State(app): State<AppState>,
+    Json(body): Json<VirtualShotUpdateBody>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &body.project_id)?;
+    let shot = update_virtual_shot(
+        &app.project.paths,
+        &pid,
+        body.shot_id.trim(),
+        body.in_seconds,
+        body.out_seconds,
+    )
+    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let virtual_shots = list_virtual_shots(&app.project.paths, &pid).map_err(internal)?;
+    Ok(Json(
+        json!({ "status": "ok", "shot": shot, "virtual_shots": virtual_shots }),
+    ))
 }
 
 async fn api_virtual_shot_thumb(

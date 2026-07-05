@@ -515,7 +515,7 @@
     "project-list": {
       "global_id": "project-list",
       "component_id": "project-list",
-      "version": "1.1.1",
+      "version": "1.5.1",
       "source_plugin_id": "app",
       "kind": "panel",
       "description": "Panel for existing projects and project selection.",
@@ -1120,7 +1120,7 @@
     "media-pool-actions": {
       "global_id": "media-pool-actions",
       "component_id": "media-pool-actions",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "source_plugin_id": "media_pool",
       "kind": "panel",
       "path": "/app/components/media-pool-actions/component.html",
@@ -1144,7 +1144,7 @@
     "media-pool-transcript-panel": {
       "global_id": "media-pool-transcript-panel",
       "component_id": "media-pool-transcript-panel",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "source_plugin_id": "media_pool",
       "kind": "panel",
       "path": "/app/components/media-pool-transcript-panel/component.html",
@@ -1213,7 +1213,7 @@
     "story-tab-layout": {
       "global_id": "story-tab-layout",
       "component_id": "story-tab-layout",
-      "version": "1.1.4",
+      "version": "1.1.5",
       "source_plugin_id": "story",
       "kind": "layout",
       "description": "Story tab — Jetson editorial workspace layout.",
@@ -1248,7 +1248,7 @@
     "main-timeline": {
       "global_id": "main-timeline",
       "component_id": "main-timeline",
-      "version": "1.6.2",
+      "version": "1.6.4",
       "source_plugin_id": "story",
       "kind": "panel",
       "description": "Main timeline root element for one Story segment.",
@@ -1263,7 +1263,7 @@
       "variants": {},
       "contract": {
         "version": 1,
-        "inputs": ["project_id", "part_id", "clip_id", "in_seconds", "out_seconds", "type", "mode", "focused", "selected", "playing", "show_playhead", "duration_sec", "fps", "playhead_ratio", "playhead_pct", "tracks", "filmstrip_frames", "frames", "marker_slots", "slots", "covers", "markers", "in_out_ranges", "io_pins", "timeline_pins", "segments", "audio", "labels", "actions"],
+          "inputs": ["project_id", "part_id", "clip_id", "in_seconds", "out_seconds", "type", "mode", "focused", "selected", "playing", "show_playhead", "duration_sec", "fps", "playhead_ratio", "playhead_pct", "tracks", "filmstrip_frames", "frames", "waveform", "marker_slots", "slots", "covers", "markers", "in_out_ranges", "io_pins", "timeline_pins", "segments", "audio", "labels", "actions"],
         "slots": ["inner", "track", "lane-chrome", "progress", "in-out-ranges", "io-pins", "timeline-pins", "playhead", "segment-timecode", "track-stack", "audio-1", "audio-1-label", "audio-1-segments", "video-block", "video-area", "filmstrip", "video-empty", "marker-slots", "cover-layer", "segment-layer", "video-markers", "audio-2", "audio-2-label", "audio-2-segments"],
         "events": [
           { "action": "main_timeline.seek", "payload": { "part_id": "string", "clip_id": "string", "ratio": "number", "seconds": "number", "frame": "number", "tc": "string", "fps": "number" } },
@@ -1281,7 +1281,7 @@
     "story-virtual-shots": {
       "global_id": "story-virtual-shots",
       "component_id": "story-virtual-shots",
-      "version": "1.1.1",
+      "version": "1.3.1",
       "source_plugin_id": "story",
       "kind": "panel",
       "description": "Virtual shots strip (left column).",
@@ -1295,8 +1295,8 @@
       "variants": {},
       "contract": {
         "version": 1,
-        "inputs": ["virtual_shots", "selected_shot_id"],
-        "slots": ["virtual-shot-items"],
+        "inputs": ["virtual_shots", "all_clips", "selected_shot_id"],
+        "slots": ["virtual-shot-items", "all-clip-items"],
         "events": [{ "action": "story.shot.select", "payload": { "virtual_shot_id": "string" } }],
         "backend_actions": [],
         "requires": ["QNC.componentBus"],
@@ -1307,7 +1307,7 @@
     "story-preview-overlay": {
       "global_id": "story-preview-overlay",
       "component_id": "story-preview-overlay",
-      "version": "1.0.2",
+      "version": "1.1.0",
       "source_plugin_id": "story",
       "kind": "panel",
       "description": "Story playback preview overlay.",
@@ -1432,10 +1432,10 @@
     "story-markers-list": {
       "global_id": "story-markers-list",
       "component_id": "story-markers-list",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "source_plugin_id": "story",
       "kind": "panel",
-      "description": "Story markers list — add/delete/move marker intents.",
+      "description": "Story markers list — create, rename, retime and delete marker intents.",
       "embeddable": true,
       "path": "/app/components/story-markers-list/component.html",
       "package": "/app/components/story-markers-list",
@@ -1455,14 +1455,18 @@
             "payload": { "marker_id": "string" }
           },
           {
-            "action": "story.marker.move",
-            "payload": { "marker_id": "string", "direction": "string" }
+            "action": "story.marker.update",
+            "payload": {
+              "marker_id": "string",
+              "timeline_sec": "number",
+              "label": "string"
+            }
           }
         ],
         "backend_actions": [
           "story.marker.create",
           "story.marker.delete",
-          "story.marker.move"
+          "story.marker.update"
         ],
         "requires": ["QNC.componentBus"],
         "requires_components": [],
@@ -1605,6 +1609,409 @@
           { "action": "swt.seek", "payload": { "part_id": "string", "seconds": "number", "ratio": "number" } },
           { "action": "swt.part.select", "payload": { "part_id": "string" } },
           { "action": "swt.part.delete", "payload": { "part_id": "string" } }
+        ],
+        "owns_state": false
+      }
+    },
+    "qstory-tab-layout": {
+      "global_id": "qstory-tab-layout",
+      "component_id": "qstory-tab-layout",
+      "version": "1.2.1",
+      "source_plugin_id": "qstory",
+      "kind": "layout",
+      "description": "QStory tab — Jetson editorial workspace layout.",
+      "embeddable": false,
+      "path": "/app/components/qstory-tab-layout/component.html",
+      "package": "/app/components/qstory-tab-layout",
+      "assets": {
+        "css": [
+          "/app/components/shell-plugin-tab/component.css",
+          "/app/components/qstory-tab-layout/component.css"
+        ],
+        "js": ["/app/components/qstory-tab-layout/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["project_id", "part_count", "duration_sec", "status_note"],
+        "slots": ["part-count", "duration-sec", "project-id", "status-note", "qstory-timeline", "qstory-virtual-timeline"],
+        "events": [],
+        "backend_actions": [],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [
+          "shell-plugin-tab",
+          "qstory-toolbar",
+          "qstory-preview-overlay",
+          "qstory-virtual-shots",
+          "qstory-main-timeline"
+        ],
+        "owns_state": false
+      }
+    },
+    "qstory-main-timeline": {
+      "global_id": "qstory-main-timeline",
+      "component_id": "qstory-main-timeline",
+      "version": "1.6.4",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "Main timeline root element for one QStory segment.",
+      "embeddable": true,
+      "portable": true,
+      "path": "/app/components/qstory-cut-part/component.html",
+      "package": "/app/components/qstory-cut-part",
+      "assets": {
+        "css": ["/app/components/qstory-cut-part/component.css"],
+        "js": ["/app/components/qstory-cut-part/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+          "inputs": ["project_id", "part_id", "clip_id", "in_seconds", "out_seconds", "type", "mode", "focused", "selected", "playing", "show_playhead", "duration_sec", "fps", "playhead_ratio", "playhead_pct", "tracks", "filmstrip_frames", "frames", "waveform", "marker_slots", "slots", "covers", "markers", "in_out_ranges", "io_pins", "timeline_pins", "segments", "audio", "labels", "actions"],
+        "slots": ["inner", "track", "lane-chrome", "progress", "in-out-ranges", "io-pins", "timeline-pins", "playhead", "segment-timecode", "track-stack", "audio-1", "audio-1-label", "audio-1-segments", "video-block", "video-area", "filmstrip", "video-empty", "marker-slots", "cover-layer", "segment-layer", "video-markers", "audio-2", "audio-2-label", "audio-2-segments"],
+        "events": [
+          { "action": "qstory_main_timeline.seek", "payload": { "part_id": "string", "clip_id": "string", "ratio": "number", "seconds": "number", "frame": "number", "tc": "string", "fps": "number" } },
+          { "action": "qstory_main_timeline.slot.select", "payload": { "part_id": "string", "slot_id": "string", "slot_index": "number" } },
+          { "action": "qstory_main_timeline.cover.select", "payload": { "part_id": "string", "cover_id": "string" } },
+          { "action": "qstory_main_timeline.marker.select", "payload": { "part_id": "string", "marker_id": "string" } },
+          { "action": "qstory_main_timeline.delete", "payload": { "id": "string", "mode": "string", "kind": "string", "clip_id": "string" } }
+        ],
+        "backend_actions": [],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [],
+        "owns_state": false
+      }
+    },
+    "qstory-virtual-shots": {
+      "global_id": "qstory-virtual-shots",
+      "component_id": "qstory-virtual-shots",
+      "version": "1.4.1",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "Virtual shots strip (left column).",
+      "embeddable": true,
+      "path": "/app/components/qstory-virtual-shots/component.html",
+      "package": "/app/components/qstory-virtual-shots",
+      "assets": {
+        "css": ["/app/components/qstory-virtual-shots/component.css"],
+        "js": ["/app/components/qstory-virtual-shots/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["virtual_shots", "all_clips", "selected_shot_id", "source_mode", "selected_all_clip_id"],
+        "slots": ["virtual-shot-items", "all-clip-items"],
+        "events": [{ "action": "qstory.shot.select", "payload": { "virtual_shot_id": "string" } }],
+        "backend_actions": [],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [],
+        "owns_state": false
+      }
+    },
+    "qstory-preview-overlay": {
+      "global_id": "qstory-preview-overlay",
+      "component_id": "qstory-preview-overlay",
+      "version": "1.1.0",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "QStory playback preview overlay.",
+      "embeddable": true,
+      "path": "/app/components/qstory-preview-overlay/component.html",
+      "package": "/app/components/qstory-preview-overlay",
+      "assets": {
+        "css": ["/app/components/qstory-preview-overlay/component.css"],
+        "js": ["/app/components/qstory-preview-overlay/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["preview_open", "preview_label"],
+        "slots": ["preview-label"],
+        "events": [{ "action": "qstory.preview.close", "payload": {} }],
+        "backend_actions": [],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [],
+        "owns_state": false
+      }
+    },
+    "qstory-toolbar": {
+      "global_id": "qstory-toolbar",
+      "component_id": "qstory-toolbar",
+      "version": "1.0.3",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "QStory toolbar — add/reorder/delete part intents.",
+      "embeddable": true,
+      "path": "/app/components/qstory-toolbar/component.html",
+      "package": "/app/components/qstory-toolbar",
+      "assets": {
+        "css": ["/app/components/qstory-toolbar/component.css"],
+        "js": ["/app/components/qstory-toolbar/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["selected_part_id", "busy", "playing", "paused", "can_play"],
+        "slots": [],
+        "events": [
+          { "action": "qstory.play_toggle", "payload": {} },
+          { "action": "qstory.part.create", "payload": { "kind": "string" } },
+          { "action": "qstory.part.delete", "payload": {} },
+          { "action": "qstory.part.reorder", "payload": { "direction": "string" } }
+        ],
+        "backend_actions": [
+          "qstory.part.create",
+          "qstory.part.delete",
+          "qstory.part.reorder"
+        ],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [],
+        "owns_state": false
+      }
+    },
+    "qstory-parts-list": {
+      "global_id": "qstory-parts-list",
+      "component_id": "qstory-parts-list",
+      "version": "1.0.0",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "QStory parts list — render + select intent.",
+      "embeddable": true,
+      "path": "/app/components/qstory-parts-list/component.html",
+      "package": "/app/components/qstory-parts-list",
+      "assets": {
+        "css": ["/app/components/qstory-parts-list/component.css"],
+        "js": ["/app/components/qstory-parts-list/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["parts", "selected_part_id"],
+        "slots": ["parts", "empty"],
+        "events": [
+          { "action": "qstory.part.select", "payload": { "part_id": "string" } }
+        ],
+        "backend_actions": ["qstory.part.select"],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [],
+        "owns_state": false
+      }
+    },
+    "qstory-part-editor": {
+      "global_id": "qstory-part-editor",
+      "component_id": "qstory-part-editor",
+      "version": "1.0.0",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "QStory part editor — title/text/kind save intent.",
+      "embeddable": true,
+      "path": "/app/components/qstory-part-editor/component.html",
+      "package": "/app/components/qstory-part-editor",
+      "assets": {
+        "css": ["/app/components/qstory-part-editor/component.css"],
+        "js": ["/app/components/qstory-part-editor/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["parts", "selected_part_id", "busy"],
+        "slots": ["empty", "form"],
+        "events": [
+          {
+            "action": "qstory.part.update",
+            "payload": {
+              "part_id": "string",
+              "title": "string",
+              "text": "string",
+              "kind": "string"
+            }
+          }
+        ],
+        "backend_actions": ["qstory.part.update"],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [],
+        "owns_state": false
+      }
+    },
+    "qstory-markers-list": {
+      "global_id": "qstory-markers-list",
+      "component_id": "qstory-markers-list",
+      "version": "1.1.0",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "QStory markers list — create, rename, retime and delete marker intents.",
+      "embeddable": true,
+      "path": "/app/components/qstory-markers-list/component.html",
+      "package": "/app/components/qstory-markers-list",
+      "assets": {
+        "css": ["/app/components/qstory-markers-list/component.css"],
+        "js": ["/app/components/qstory-markers-list/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["parts", "markers", "selected_part_id", "busy"],
+        "slots": ["markers", "empty"],
+        "events": [
+          { "action": "qstory.marker.create", "payload": {} },
+          {
+            "action": "qstory.marker.delete",
+            "payload": { "marker_id": "string" }
+          },
+          {
+            "action": "qstory.marker.update",
+            "payload": {
+              "marker_id": "string",
+              "timeline_sec": "number",
+              "label": "string"
+            }
+          }
+        ],
+        "backend_actions": [
+          "qstory.marker.create",
+          "qstory.marker.delete",
+          "qstory.marker.update"
+        ],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [],
+        "owns_state": false
+      }
+    },
+    "qstory-marker-slots-list": {
+      "global_id": "qstory-marker-slots-list",
+      "component_id": "qstory-marker-slots-list",
+      "version": "1.0.0",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "QStory marker slots list — render + select slot intent.",
+      "embeddable": true,
+      "path": "/app/components/qstory-marker-slots-list/component.html",
+      "package": "/app/components/qstory-marker-slots-list",
+      "assets": {
+        "css": ["/app/components/qstory-marker-slots-list/component.css"],
+        "js": ["/app/components/qstory-marker-slots-list/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["marker_slots", "selected_slot_id", "busy"],
+        "slots": ["slots", "empty"],
+        "events": [
+          {
+            "action": "qstory.marker_slot.select",
+            "payload": { "slot_id": "string" }
+          }
+        ],
+        "backend_actions": ["qstory.marker_slot.select"],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [],
+        "owns_state": false
+      }
+    },
+    "qstory-covers-list": {
+      "global_id": "qstory-covers-list",
+      "component_id": "qstory-covers-list",
+      "version": "1.0.0",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "QStory covers list — create/select/delete cover intents for selected slot.",
+      "embeddable": true,
+      "path": "/app/components/qstory-covers-list/component.html",
+      "package": "/app/components/qstory-covers-list",
+      "assets": {
+        "css": ["/app/components/qstory-covers-list/component.css"],
+        "js": ["/app/components/qstory-covers-list/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["covers", "selected_slot_id", "selected_cover_id", "busy"],
+        "slots": ["covers", "empty"],
+        "events": [
+          {
+            "action": "qstory.cover.create",
+            "payload": { "slot_id": "string" }
+          },
+          {
+            "action": "qstory.cover.select",
+            "payload": { "cover_id": "string" }
+          },
+          {
+            "action": "qstory.cover.delete",
+            "payload": { "cover_id": "string" }
+          }
+        ],
+        "backend_actions": [
+          "qstory.cover.create",
+          "qstory.cover.select",
+          "qstory.cover.delete"
+        ],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [],
+        "owns_state": false
+      }
+    },
+    "qstory-cover-editor": {
+      "global_id": "qstory-cover-editor",
+      "component_id": "qstory-cover-editor",
+      "version": "1.0.0",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "QStory cover editor — title/note save and delete intents.",
+      "embeddable": true,
+      "path": "/app/components/qstory-cover-editor/component.html",
+      "package": "/app/components/qstory-cover-editor",
+      "assets": {
+        "css": ["/app/components/qstory-cover-editor/component.css"],
+        "js": ["/app/components/qstory-cover-editor/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["covers", "selected_cover_id", "busy"],
+        "slots": ["empty", "form"],
+        "events": [
+          {
+            "action": "qstory.cover.update",
+            "payload": {
+              "cover_id": "string",
+              "title": "string",
+              "note": "string"
+            }
+          },
+          {
+            "action": "qstory.cover.delete",
+            "payload": { "cover_id": "string" }
+          }
+        ],
+        "backend_actions": ["qstory.cover.update", "qstory.cover.delete"],
+        "requires": ["QNC.componentBus"],
+        "requires_components": [],
+        "owns_state": false
+      }
+    },
+    "qstory-wrap-timeline": {
+      "global_id": "qstory-wrap-timeline",
+      "component_id": "qstory-wrap-timeline",
+      "version": "1.0.1",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "Wrap timeline — all qstory segments flow as proportional blocks, wrapping to next row like text.",
+      "embeddable": true,
+      "path": "/app/components/qstory-wrap-timeline/component.html",
+      "package": "/app/components/qstory-wrap-timeline",
+      "assets": {
+        "css": ["/app/components/qstory-wrap-timeline/component.css"],
+        "js": ["/app/components/qstory-wrap-timeline/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["segments", "global_playhead_sec", "total_sec", "row_duration_sec", "playing"],
+        "slots": [],
+        "events": [
+          { "action": "qswt.seek", "payload": { "part_id": "string", "seconds": "number", "ratio": "number" } },
+          { "action": "qswt.part.select", "payload": { "part_id": "string" } },
+          { "action": "qswt.part.delete", "payload": { "part_id": "string" } }
         ],
         "owns_state": false
       }

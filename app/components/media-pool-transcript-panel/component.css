@@ -21,6 +21,12 @@
   max-height: 280px;
   overflow: auto;
 }
+.qnc-media-transcript-panel .pool-transcript-language {
+  margin: 0 2px 4px;
+  color: #9ecbff;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
 .qnc-media-transcript-panel .pool-transcript-body {
   padding: 4px 2px 8px;
   display: grid;

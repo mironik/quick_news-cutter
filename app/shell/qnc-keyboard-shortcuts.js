@@ -300,8 +300,11 @@ window.QNC = window.QNC || {};
       await loadConfig();
       let id = String(presetId || 'default').trim();
       if (!_config?.presets?.[id]) id = 'default';
+      const previous = _config?.active_preset || 'default';
       _config.active_preset = id;
-      notifyChange({ preset: id, source: 'template' });
+      if (previous !== id) {
+        notifyChange({ preset: id, source: 'template' });
+      }
       return _config;
     },
 

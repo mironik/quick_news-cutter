@@ -1,0 +1,166 @@
+{
+  "plugin_id": "qstory",
+  "tab_id": "qstoryboard",
+  "label": "QStory",
+  "priority": 210,
+  "position": "normal",
+  "module_js": [
+    "/plugins/qstory/static/qstory-part-math.js",
+    "/plugins/qstory/static/qstory-playlist.js",
+    "/plugins/qstory/static/qstory-playhead.js",
+    "/plugins/qstory/static/qstory-virtual-render.js"
+  ],
+  "entry_js": "/plugins/qstory/static/qnc-qstory.js",
+  "entry_css": "/plugins/qstory/static/qnc-qstory.css",
+  "asset_version": 110,
+  "panel_id": "panel-qstoryboard",
+  "api_namespace": "/api/qstory",
+  "storage": "qstory",
+  "enabled": true,
+  "system": true,
+  "removable": false,
+  "description": "QStory tab — Jetson editorial montage (Plugin SDK v1, SQLite).",
+  "panel_html": "/app/components/qstory-tab-layout/component.html",
+  "uses_components": [
+    "qstory-tab-layout",
+    "qstory-toolbar",
+    "qstory-preview-overlay",
+    "qstory-virtual-shots",
+    "qstory-wrap-timeline",
+    "qstory-main-timeline"
+  ],
+  "sdk_version": 1,
+  "state": {
+    "snapshots": [
+      {
+        "key": "qstory.state",
+        "method": "GET",
+        "path": "/api/qstory/state",
+        "query": ["project_id"]
+      }
+    ],
+    "invalidates_on": ["project:changed"]
+  },
+  "consumes": {
+    "shell_events": ["project:changed", "keyboard-shortcuts:changed"]
+  },
+  "backend": {
+    "implementation": "rust",
+    "host_module": "qnc-host/src/qstory",
+    "store": {
+      "scope": "project",
+      "persistence": "project_db"
+    },
+    "actions": [
+      {
+        "action": "qstory.part.create",
+        "method": "POST",
+        "path": "/api/qstory/part/create",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.part.update",
+        "method": "POST",
+        "path": "/api/qstory/part/update",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.part.delete",
+        "method": "POST",
+        "path": "/api/qstory/part/delete",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.part.reorder",
+        "method": "POST",
+        "path": "/api/qstory/part/reorder",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.part.select",
+        "method": "POST",
+        "path": "/api/qstory/part/select",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.part.mark_in",
+        "method": "POST",
+        "path": "/api/qstory/part/mark_in",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.part.mark_out",
+        "method": "POST",
+        "path": "/api/qstory/part/mark_out",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.shot.select",
+        "method": "POST",
+        "path": "/api/qstory/shot/select",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.marker.create",
+        "method": "POST",
+        "path": "/api/qstory/marker/create",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.marker.delete",
+        "method": "POST",
+        "path": "/api/qstory/marker/delete",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.marker.move",
+        "method": "POST",
+        "path": "/api/qstory/marker/move",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.marker.update",
+        "method": "POST",
+        "path": "/api/qstory/marker/update",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.marker_slot.select",
+        "method": "POST",
+        "path": "/api/qstory/marker_slot/select",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.cover.create",
+        "method": "POST",
+        "path": "/api/qstory/cover/create",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.cover.update",
+        "method": "POST",
+        "path": "/api/qstory/cover/update",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.cover.delete",
+        "method": "POST",
+        "path": "/api/qstory/cover/delete",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.cover.select",
+        "method": "POST",
+        "path": "/api/qstory/cover/select",
+        "writes": ["qstory.state"]
+      },
+      {
+        "action": "qstory.commit",
+        "method": "POST",
+        "path": "/api/qstory/commit",
+        "writes": ["qstory.state"]
+      }
+    ],
+    "jobs": []
+  }
+}

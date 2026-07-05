@@ -7,8 +7,7 @@ window.QNC = window.QNC || {};
   const ACTION_MAP = {
     'add-marker': 'story.marker.create',
     'marker-delete': 'story.marker.delete',
-    'marker-up': 'story.marker.move',
-    'marker-down': 'story.marker.move',
+    'marker-update': 'story.marker.update',
   };
 
   function panelRoot(root) {
@@ -59,10 +58,16 @@ window.QNC = window.QNC || {};
       if (!markerId) return;
       if (raw === 'marker-delete') {
         emit(pluginId, busAction, { marker_id: markerId });
-      } else if (raw === 'marker-up') {
-        emit(pluginId, busAction, { marker_id: markerId, direction: 'up' });
-      } else if (raw === 'marker-down') {
-        emit(pluginId, busAction, { marker_id: markerId, direction: 'down' });
+      } else if (raw === 'marker-update') {
+        const row = btn.closest('.qnc-story-marker-row');
+        const timelineSec = Number(row?.querySelector('[data-marker-sec]')?.value);
+        const label = String(row?.querySelector('[data-marker-label]')?.value || '').trim();
+        if (!Number.isFinite(timelineSec) || timelineSec < 0) return;
+        emit(pluginId, busAction, {
+          marker_id: markerId,
+          timeline_sec: timelineSec,
+          label,
+        });
       }
     });
   }
@@ -98,30 +103,32 @@ window.QNC = window.QNC || {};
         const tc = String(marker.tc || '').trim();
         const label = String(marker.label || '').trim();
         const labelText = label ? esc(label) : tc ? esc(tc) : sec + ' s';
+        const locked = Number(marker.timeline_sec || 0) < 0.001;
         return (
           '<li class="qnc-story-marker-row">' +
-          '<span class="qnc-story-marker-label">' +
+          '<span class="qnc-story-marker-index">' +
           (idx + 1) +
-          '. ' +
+          '.</span>' +
+          '<input type="text" class="qnc-story-marker-label-input" data-marker-label value="' +
           labelText +
-          ' <span class="muted">@ ' +
+          '" aria-label="Naziv M markera"' +
+          (busy || locked ? ' disabled' : '') +
+          '>' +
+          '<input type="number" class="qnc-story-marker-sec-input" data-marker-sec min="0" step="0.001" value="' +
           sec +
-          's</span></span>' +
+          '" aria-label="Vrijeme M markera"' +
+          (busy || locked ? ' disabled' : '') +
+          '>' +
           '<span class="qnc-story-marker-actions">' +
-          '<button type="button" data-action="marker-up" data-marker-id="' +
+          '<button type="button" data-action="marker-update" data-marker-id="' +
           id +
           '"' +
-          (busy || idx === 0 ? ' disabled' : '') +
-          '>↑</button>' +
-          '<button type="button" data-action="marker-down" data-marker-id="' +
-          id +
-          '"' +
-          (busy || idx === markers.length - 1 ? ' disabled' : '') +
-          '>↓</button>' +
+          (busy || locked ? ' disabled' : '') +
+          '>Spremi</button>' +
           '<button type="button" data-action="marker-delete" data-marker-id="' +
           id +
           '"' +
-          (busy ? ' disabled' : '') +
+          (busy || locked ? ' disabled' : '') +
           '>×</button>' +
           '</span></li>'
         );

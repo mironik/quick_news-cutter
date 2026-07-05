@@ -23,7 +23,8 @@
     "delete_segment": { "label": "Obriši OFF segment" },
     "save_off": { "label": "Spremi OFF priču" },
     "step_prev_segment": { "label": "Prethodni OFF segment" },
-    "step_next_segment": { "label": "Sljedeći OFF segment" }
+    "step_next_segment": { "label": "Sljedeći OFF segment" },
+    "translate_transcript": { "label": "Prevedi transkript (IN–OUT ako je označen)" }
   },
   "presets": {
     "default": {
@@ -36,6 +37,7 @@
         "save_virtual_shot": [{ "key": "Enter" }],
         "step_back_frame": [{ "key": "ArrowLeft" }],
         "step_forward_frame": [{ "key": "ArrowRight" }],
+        "translate_transcript": [{ "code": "KeyL", "ctrl": true, "shift": true }],
         "add_marker": [{ "key": "m" }, { "key": "M" }]
       },
       "storyboard": {
@@ -46,6 +48,22 @@
         "step_next_part": [{ "key": "ArrowDown" }],
         "mark_in": [{ "code": "KeyI", "shift": false }],
         "mark_out": [{ "code": "KeyO", "shift": false }],
+        "add_marker": [{ "key": "m" }, { "key": "M" }],
+        "add_off_segment": [{ "code": "KeyO", "shift": true }],
+        "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "overwrite_cover": [{ "code": "KeyB", "shift": true }],
+        "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
+        "close_player": [{ "key": "Escape" }]
+      },
+      "qstoryboard": {
+        "play_pause": [{ "code": "Space" }, { "key": " " }],
+        "step_back_frame": [{ "key": "ArrowLeft" }],
+        "step_forward_frame": [{ "key": "ArrowRight" }],
+        "step_prev_part": [{ "key": "ArrowUp" }],
+        "step_next_part": [{ "key": "ArrowDown" }],
+        "mark_in": [{ "code": "KeyI", "shift": false }],
+        "mark_out": [{ "code": "KeyO", "shift": false }],
+        "save_virtual_shot": [{ "key": "Enter" }],
         "add_marker": [{ "key": "m" }, { "key": "M" }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
         "add_ton_segment": [{ "code": "KeyT", "shift": true }],
@@ -90,6 +108,7 @@
         "save_virtual_shot": [{ "key": "Enter" }],
         "step_back_frame": [{ "key": "ArrowLeft" }],
         "step_forward_frame": [{ "key": "ArrowRight" }],
+        "translate_transcript": [{ "code": "KeyL", "ctrl": true, "shift": true }],
         "add_marker": [{ "key": "v" }, { "key": "V" }]
       },
       "storyboard": {
@@ -100,6 +119,23 @@
         "step_next_part": [{ "key": "ArrowDown" }],
         "mark_in": [{ "code": "KeyI", "shift": false }],
         "mark_out": [{ "code": "KeyO", "shift": false }],
+        "add_marker": [{ "key": "v" }, { "key": "V" }],
+        "add_marker_continue": [{ "code": "KeyM", "ctrl": true }],
+        "add_off_segment": [{ "code": "KeyO", "shift": true }],
+        "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "overwrite_cover": [{ "code": "BracketRight", "shift": false }],
+        "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
+        "close_player": [{ "key": "Escape" }]
+      },
+      "qstoryboard": {
+        "play_pause": [{ "code": "Space" }, { "key": " " }],
+        "step_back_frame": [{ "key": "ArrowLeft" }],
+        "step_forward_frame": [{ "key": "ArrowRight" }],
+        "step_prev_part": [{ "key": "ArrowUp" }],
+        "step_next_part": [{ "key": "ArrowDown" }],
+        "mark_in": [{ "code": "KeyI", "shift": false }],
+        "mark_out": [{ "code": "KeyO", "shift": false }],
+        "save_virtual_shot": [{ "key": "Enter" }],
         "add_marker": [{ "key": "v" }, { "key": "V" }],
         "add_marker_continue": [{ "code": "KeyM", "ctrl": true }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
@@ -148,6 +184,7 @@
         "save_virtual_shot": [{ "key": "Enter" }],
         "step_back_frame": [{ "key": "ArrowLeft" }],
         "step_forward_frame": [{ "key": "ArrowRight" }],
+        "translate_transcript": [{ "code": "KeyL", "ctrl": true, "shift": true }],
         "add_marker": [{ "key": "m" }, { "key": "M" }]
       },
       "storyboard": {
@@ -158,6 +195,22 @@
         "step_next_part": [{ "key": "ArrowDown" }],
         "mark_in": [{ "code": "KeyI", "shift": false }],
         "mark_out": [{ "code": "KeyO", "shift": false }],
+        "add_marker": [{ "key": "m" }, { "key": "M" }],
+        "add_off_segment": [{ "code": "KeyO", "shift": true }],
+        "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "overwrite_cover": [{ "code": "F10", "shift": false }],
+        "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
+        "close_player": [{ "key": "Escape" }]
+      },
+      "qstoryboard": {
+        "play_pause": [{ "code": "Space" }, { "key": " " }],
+        "step_back_frame": [{ "key": "ArrowLeft" }],
+        "step_forward_frame": [{ "key": "ArrowRight" }],
+        "step_prev_part": [{ "key": "ArrowUp" }],
+        "step_next_part": [{ "key": "ArrowDown" }],
+        "mark_in": [{ "code": "KeyI", "shift": false }],
+        "mark_out": [{ "code": "KeyO", "shift": false }],
+        "save_virtual_shot": [{ "key": "Enter" }],
         "add_marker": [{ "key": "m" }, { "key": "M" }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
         "add_ton_segment": [{ "code": "KeyT", "shift": true }],
@@ -202,6 +255,7 @@
         "save_virtual_shot": [{ "key": "Enter" }],
         "step_back_frame": [{ "key": "ArrowLeft" }],
         "step_forward_frame": [{ "key": "ArrowRight" }],
+        "translate_transcript": [{ "code": "KeyL", "ctrl": true, "shift": true }],
         "add_marker": [{ "key": "m" }, { "key": "M" }]
       },
       "storyboard": {
@@ -212,6 +266,22 @@
         "step_next_part": [{ "key": "ArrowDown" }],
         "mark_in": [{ "code": "KeyI", "shift": false }],
         "mark_out": [{ "code": "KeyO", "shift": false }],
+        "add_marker": [{ "key": "m" }, { "key": "M" }],
+        "add_off_segment": [{ "code": "KeyO", "shift": true }],
+        "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "overwrite_cover": [{ "code": "Period", "shift": false }],
+        "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
+        "close_player": [{ "key": "Escape" }]
+      },
+      "qstoryboard": {
+        "play_pause": [{ "code": "Space" }, { "key": " " }],
+        "step_back_frame": [{ "key": "ArrowLeft" }],
+        "step_forward_frame": [{ "key": "ArrowRight" }],
+        "step_prev_part": [{ "key": "ArrowUp" }],
+        "step_next_part": [{ "key": "ArrowDown" }],
+        "mark_in": [{ "code": "KeyI", "shift": false }],
+        "mark_out": [{ "code": "KeyO", "shift": false }],
+        "save_virtual_shot": [{ "key": "Enter" }],
         "add_marker": [{ "key": "m" }, { "key": "M" }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
         "add_ton_segment": [{ "code": "KeyT", "shift": true }],
@@ -256,6 +326,7 @@
         "save_virtual_shot": [{ "key": "Enter" }],
         "step_back_frame": [{ "key": "ArrowLeft" }],
         "step_forward_frame": [{ "key": "ArrowRight" }],
+        "translate_transcript": [{ "code": "KeyL", "ctrl": true, "shift": true }],
         "add_marker": [{ "key": "m" }, { "key": "M" }]
       },
       "storyboard": {
@@ -266,6 +337,23 @@
         "step_next_part": [{ "key": "ArrowDown" }],
         "mark_in": [{ "code": "KeyI", "shift": false }],
         "mark_out": [{ "code": "KeyO", "shift": false }],
+        "add_marker": [{ "key": "m" }, { "key": "M" }],
+        "add_marker_continue": [{ "code": "KeyM", "alt": true }],
+        "add_off_segment": [{ "code": "KeyO", "shift": true }],
+        "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "overwrite_cover": [{ "code": "KeyD", "shift": false }],
+        "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
+        "close_player": [{ "key": "Escape" }]
+      },
+      "qstoryboard": {
+        "play_pause": [{ "code": "Space" }, { "key": " " }],
+        "step_back_frame": [{ "key": "ArrowLeft" }],
+        "step_forward_frame": [{ "key": "ArrowRight" }],
+        "step_prev_part": [{ "key": "ArrowUp" }],
+        "step_next_part": [{ "key": "ArrowDown" }],
+        "mark_in": [{ "code": "KeyI", "shift": false }],
+        "mark_out": [{ "code": "KeyO", "shift": false }],
+        "save_virtual_shot": [{ "key": "Enter" }],
         "add_marker": [{ "key": "m" }, { "key": "M" }],
         "add_marker_continue": [{ "code": "KeyM", "alt": true }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
@@ -314,6 +402,7 @@
         "save_virtual_shot": [{ "key": "Enter" }],
         "step_back_frame": [{ "key": "ArrowLeft" }],
         "step_forward_frame": [{ "key": "ArrowRight" }],
+        "translate_transcript": [{ "code": "KeyL", "ctrl": true, "shift": true }],
         "add_marker": [{ "key": "'" }]
       },
       "storyboard": {
@@ -324,6 +413,23 @@
         "step_next_part": [{ "key": "ArrowDown" }],
         "mark_in": [{ "code": "KeyI", "shift": false }],
         "mark_out": [{ "code": "KeyO", "shift": false }],
+        "add_marker": [{ "key": "'" }],
+        "add_marker_continue": [{ "code": "Quote", "shift": true }],
+        "add_off_segment": [{ "code": "KeyO", "shift": true }],
+        "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "overwrite_cover": [{ "code": "KeyB", "shift": false }],
+        "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
+        "close_player": [{ "key": "Escape" }]
+      },
+      "qstoryboard": {
+        "play_pause": [{ "code": "Space" }, { "key": " " }],
+        "step_back_frame": [{ "key": "ArrowLeft" }],
+        "step_forward_frame": [{ "key": "ArrowRight" }],
+        "step_prev_part": [{ "key": "ArrowUp" }],
+        "step_next_part": [{ "key": "ArrowDown" }],
+        "mark_in": [{ "code": "KeyI", "shift": false }],
+        "mark_out": [{ "code": "KeyO", "shift": false }],
+        "save_virtual_shot": [{ "key": "Enter" }],
         "add_marker": [{ "key": "'" }],
         "add_marker_continue": [{ "code": "Quote", "shift": true }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],

@@ -83,6 +83,7 @@
             "pool": "Media",
             "off": "OFF",
             "storyboard": "Story",
+            "qstoryboard": "QStory",
             "preview": "Export"
           }
         }
@@ -138,6 +139,7 @@
             "library",
             "off",
             "storyboard",
+            "qstoryboard",
             "audio",
             "preview"
           ],
@@ -147,6 +149,7 @@
             "library": "Kadrovi",
             "off": "OFF",
             "storyboard": "Story",
+            "qstoryboard": "QStory",
             "preview": "Export"
           }
         }

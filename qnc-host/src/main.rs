@@ -28,6 +28,7 @@ mod media_pool;
 mod modules;
 mod platform;
 mod project;
+mod qstory;
 mod routes;
 mod sdk_demo;
 mod shell_dialog;
@@ -125,6 +126,7 @@ async fn main() {
         .merge(asr::router())
         .merge(sdk_demo::router())
         .merge(story::router())
+        .merge(qstory::router())
         .with_state(state);
 
     let port = config.api_port;

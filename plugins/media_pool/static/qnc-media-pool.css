@@ -1,1 +1,5 @@
 /* Media Pool plugin — stilovi u app/components/media-pool-*. */
+.pool-vshot-thumb.is-editing {
+  outline: 2px solid #ff3b30;
+  outline-offset: 1px;
+}

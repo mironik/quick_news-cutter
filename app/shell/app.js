@@ -471,6 +471,20 @@
     });
   }
 
+  async function refreshShellCatalog() {
+    const [tabsRes, componentsRes] = await Promise.all([
+      QNC.api('GET', '/api/shell/tabs'),
+      fetch('/api/shell/components', { cache: 'no-store' }).then((r) => r.json()),
+    ]);
+    const plugins = filterCapabilityTabs(tabsRes.tabs || [], QNC.runtime || {});
+    registerGlobalComponents(componentsRes);
+    registerPluginComponents(plugins);
+    pluginLoader.registerAll(plugins);
+    QNC.shell?.installTabs?.(plugins, { deferRender: true });
+    ensurePluginSlots(plugins);
+    return plugins;
+  }
+
   async function installWorkflowBoot() {
     if (!QNC.bus || QNC._workflowBootInstalled) return;
     QNC._workflowBootInstalled = true;
@@ -487,10 +501,10 @@
     const projectId = payload?.projectId || QNC.getProjectId?.() || '';
     if (!projectId) return;
     QNC.setActiveProjectId?.(projectId);
-    const d = await QNC.api(
-      'GET',
-      '/api/projects/' + encodeURIComponent(projectId) + '/workspace'
-    );
+    const [d] = await Promise.all([
+      QNC.api('GET', '/api/projects/' + encodeURIComponent(projectId) + '/workspace'),
+      refreshShellCatalog(),
+    ]);
     const workspace = d.workspace || {};
     QNC.shell?.applyWorkspace?.(workspace);
     const entry = QNC.shell?.workflowEntryTab?.(workspace) || '';
@@ -506,10 +520,10 @@
       QNC.shell?.showProjectOnly?.();
       return;
     }
-    const d = await QNC.api(
-      'GET',
-      '/api/projects/' + encodeURIComponent(projectId) + '/workspace'
-    );
+    const [d] = await Promise.all([
+      QNC.api('GET', '/api/projects/' + encodeURIComponent(projectId) + '/workspace'),
+      refreshShellCatalog(),
+    ]);
     QNC.shell?.applyWorkspace?.(d.workspace || {});
     await QNC.switchTab?.('project');
   }

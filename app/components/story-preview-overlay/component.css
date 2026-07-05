@@ -42,6 +42,16 @@
   background: #000;
 }
 
+.story-main-player-buffer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.story-main-player[hidden] {
+  display: none !important;
+}
+
 .story-play-off-blank[hidden] {
   display: none !important;
 }

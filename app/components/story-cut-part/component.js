@@ -187,6 +187,7 @@ window.QNC = window.QNC || {};
       ioPins: Array.isArray(d.io_pins) && d.io_pins.length ? d.io_pins : [],
       segments: Array.isArray(d.segments) ? d.segments : [],
       audio: d.audio || {},
+      waveform: d.waveform || {},
       labels: d.labels || {},
       filmstripSlots: Number(d.filmstrip_slots || d.slots_count || 10),
     };
@@ -303,13 +304,22 @@ window.QNC = window.QNC || {};
           ? String(pin?.label || pin?.key || outFallback)
           : String(pin?.label || pin?.tc || markerFallback);
     const edgeClass = left <= 0.5 ? ' is-start' : left >= 99.5 ? ' is-end' : '';
+    const markerAttrs =
+      kind === 'marker'
+        ? ' data-qnc-timeline-item="marker" data-marker-id="' +
+          esc(pin?.marker_id || pin?.id || index) +
+          '"'
+        : '';
     return (
       '<span class="main-timeline-pin main-timeline-pin-' +
       kind +
       edgeClass +
+      (pin?.selected ? ' is-selected' : '') +
       '" data-pin-id="' +
       esc(pin?.pin_id || pin?.marker_id || pin?.id || index) +
-      '" style="left:' +
+      '"' +
+      markerAttrs +
+      ' style="left:' +
       left +
       '%"><span class="main-timeline-pin-label">' +
       esc(label) +
@@ -473,6 +483,27 @@ window.QNC = window.QNC || {};
     videoArea.classList.add('has-io-dim');
   }
 
+  function paintWaveforms(panel, waveform) {
+    [
+      ['audio-1', 'a1'],
+      ['audio-2', 'a2'],
+    ].forEach(([trackId, lane]) => {
+      const wave = panel.querySelector(
+        '[data-track-id="' + trackId + '"] .main-timeline-audio-wave'
+      );
+      if (!wave) return;
+      const ready = waveform?.[lane + '_ready'] === true;
+      const url = String(waveform?.[lane + '_url'] || '').trim();
+      wave.classList.toggle('has-real-waveform', ready && !!url);
+      wave.classList.toggle(
+        'is-unavailable',
+        lane === 'a2' && waveform?.status === 'ready' && !ready
+      );
+      wave.style.backgroundImage =
+        ready && url ? 'url("' + url.replace(/"/g, '%22') + '")' : '';
+    });
+  }
+
   function paint(panel, model) {
     panel.dataset.partId = model.id;
     panel.dataset.clipId = model.clipId;
@@ -517,6 +548,7 @@ window.QNC = window.QNC || {};
     const a2Label = panel.querySelector('[data-qnc-slot="audio-2-label"]');
     if (a1Label) a1Label.textContent = model.labels.audio_1 || 'A1 - Kostur';
     if (a2Label) a2Label.textContent = model.labels.audio_2 || 'A2 - Audio iz klipa';
+    paintWaveforms(panel, model.waveform);
     paintIoDim(panel, model);
     paintPlayhead(panel, model);
   }
@@ -618,6 +650,7 @@ window.QNC = window.QNC || {};
             },
             panel
           );
+          return;
         }
       }
 

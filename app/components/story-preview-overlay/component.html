@@ -2,7 +2,8 @@
   <div class="story-play-panel" role="region" aria-label="Story preview">
     <button type="button" class="qnc-ui-button qnc-ui-button-quiet story-play-close" data-action="preview-close" title="Zatvori">×</button>
     <div class="story-play-video-wrap">
-      <video class="story-play-video" data-qnc-ref="overlay-player" preload="auto" playsinline tabindex="-1"></video>
+      <video class="story-play-video story-main-player" data-qnc-ref="overlay-player" data-qnc-story-active="1" preload="auto" playsinline tabindex="-1"></video>
+      <video class="story-play-video story-main-player story-main-player-buffer" data-qnc-ref="overlay-player-buffer" preload="auto" playsinline tabindex="-1" hidden></video>
       <video class="story-play-video story-cover-player" data-qnc-ref="cover-player" preload="auto" playsinline tabindex="-1" hidden></video>
       <div class="story-play-off-blank" data-qnc-ref="play-off-blank" hidden>Off</div>
     </div>

@@ -1,0 +1,31 @@
+{
+  "component_id": "qstory-wrap-timeline",
+  "global_id": "qstory-wrap-timeline",
+  "version": "1.0.1",
+  "source_plugin_id": "qstory",
+  "kind": "panel",
+  "description": "Wrap timeline — all qstory segments flow as proportional blocks, wrapping to next row like text.",
+  "embeddable": true,
+  "portable": false,
+  "path": "/app/components/qstory-wrap-timeline/component.html",
+  "variants": {},
+  "assets": {
+    "css": ["/app/components/qstory-wrap-timeline/component.css"],
+    "js": ["/app/components/qstory-wrap-timeline/component.js"]
+  },
+  "package": "/app/components/qstory-wrap-timeline",
+  "contract": {
+    "version": 1,
+    "inputs": ["segments", "global_playhead_sec", "total_sec", "row_duration_sec", "playing"],
+    "slots": [],
+    "events": [
+      { "action": "qswt.seek", "payload": { "part_id": "string", "seconds": "number", "ratio": "number" } },
+      { "action": "qswt.part.select", "payload": { "part_id": "string" } },
+      { "action": "qswt.part.delete", "payload": { "part_id": "string" } }
+    ],
+    "backend_actions": [],
+    "requires": ["QNC.componentBus"],
+    "requires_components": [],
+    "owns_state": false
+  }
+}

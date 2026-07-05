@@ -12,6 +12,7 @@ use crate::project::list_project_ids;
 
 use super::build::build_for_clip;
 use super::store::{get_filmstrip, list_frames_for_clip};
+use super::waveform::{build_for_clip as build_waveform_for_clip, ready as waveform_ready};
 
 #[derive(Clone)]
 struct FilmstripJob {
@@ -78,15 +79,19 @@ impl FilmstripWorker {
         if self.is_blocked(pid) {
             return;
         }
-        self.pending
-            .lock()
-            .expect("filmstrip queue")
-            .push(FilmstripJob {
-                project_id: pid.to_string(),
-                clip_id: cid.to_string(),
-                media_path: media_path.to_path_buf(),
-                frames,
-            });
+        let mut pending = self.pending.lock().expect("filmstrip queue");
+        if pending
+            .iter()
+            .any(|job| job.project_id == pid && job.clip_id == cid)
+        {
+            return;
+        }
+        pending.push(FilmstripJob {
+            project_id: pid.to_string(),
+            clip_id: cid.to_string(),
+            media_path: media_path.to_path_buf(),
+            frames,
+        });
     }
 
     pub fn enqueue_recoverable_projects(&self, frames: u32) -> Result<usize, String> {
@@ -96,30 +101,36 @@ impl FilmstripWorker {
             if self.is_blocked(&project_id) {
                 continue;
             }
-            let conn = open_ingest(&self.paths, &project_id).map_err(|e| e.to_string())?;
-            let mut stmt = conn
-                .prepare(
-                    "SELECT clip_id, project_proxy_path, proxy_path, source_path, original_path
-                     FROM ingest_assets
-                     WHERE import_status IN ('imported', 'done')
-                     ORDER BY clip_id",
-                )
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, String>(4)?,
-                    ))
-                })
-                .map_err(|e| e.to_string())?;
-            for row in rows {
-                let (clip_id, project_proxy, proxy, source, original) =
-                    row.map_err(|e| e.to_string())?;
-                if filmstrip_ready(&self.paths, &project_id, &clip_id) {
+            let rows = {
+                let conn = open_ingest(&self.paths, &project_id).map_err(|e| e.to_string())?;
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT clip_id, project_proxy_path, proxy_path, source_path, original_path
+                         FROM ingest_assets
+                         WHERE import_status IN ('imported', 'done')
+                         ORDER BY clip_id",
+                    )
+                    .map_err(|e| e.to_string())?;
+                let mapped = stmt
+                    .query_map([], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?,
+                            r.get::<_, String>(4)?,
+                        ))
+                    })
+                    .map_err(|e| e.to_string())?;
+                let collected = mapped
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| e.to_string())?;
+                collected
+            };
+            for (clip_id, project_proxy, proxy, source, original) in rows {
+                if filmstrip_ready(&self.paths, &project_id, &clip_id)
+                    && waveform_ready(&self.paths, &project_id, &clip_id)
+                {
                     continue;
                 }
                 let Some(media) = first_existing_path(&[project_proxy, proxy, source, original])
@@ -162,7 +173,12 @@ impl FilmstripWorker {
                 let frames = job.frames;
                 in_flight.fetch_add(1, Ordering::AcqRel);
                 let result = tokio::task::spawn_blocking(move || {
-                    build_for_clip(&worker.paths, &pid, &cid, &media, frames)
+                    build_for_clip(&worker.paths, &pid, &cid, &media, frames)?;
+                    if waveform_ready(&worker.paths, &pid, &cid) {
+                        Ok(())
+                    } else {
+                        build_waveform_for_clip(&worker.paths, &pid, &cid, &media)
+                    }
                 })
                 .await;
                 in_flight.fetch_sub(1, Ordering::AcqRel);

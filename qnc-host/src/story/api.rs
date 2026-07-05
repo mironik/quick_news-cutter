@@ -11,7 +11,8 @@ use crate::app_state::AppState;
 use super::db::{
     commit_story, create_cover, create_marker, create_part, delete_cover, delete_marker,
     delete_part, load_state, move_marker, reorder_part, select_cover, select_marker_slot,
-    select_part, select_shot, set_part_mark_in, set_part_mark_out, update_cover, update_part,
+    select_part, select_shot, set_part_mark_in, set_part_mark_out, update_cover, update_marker,
+    update_part,
 };
 
 #[derive(serde::Deserialize)]
@@ -108,6 +109,16 @@ struct MoveMarkerBody {
 }
 
 #[derive(serde::Deserialize)]
+struct UpdateMarkerBody {
+    #[serde(default)]
+    project_id: String,
+    #[serde(default)]
+    marker_id: String,
+    timeline_sec: f64,
+    label: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
 struct SlotIdBody {
     #[serde(default)]
     project_id: String,
@@ -167,6 +178,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/story/marker/create", post(api_marker_create))
         .route("/api/story/marker/delete", post(api_marker_delete))
         .route("/api/story/marker/move", post(api_marker_move))
+        .route("/api/story/marker/update", post(api_marker_update))
         .route(
             "/api/story/marker_slot/select",
             post(api_marker_slot_select),
@@ -318,6 +330,22 @@ async fn api_marker_move(
     let pid = resolve_project_id(&app, &body.project_id)?;
     let state = move_marker(&app.project.paths, &pid, &body.marker_id, &body.direction)
         .map_err(map_bad_request)?;
+    Ok(Json(state))
+}
+
+async fn api_marker_update(
+    State(app): State<AppState>,
+    Json(body): Json<UpdateMarkerBody>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &body.project_id)?;
+    let state = update_marker(
+        &app.project.paths,
+        &pid,
+        &body.marker_id,
+        body.timeline_sec,
+        body.label.as_deref(),
+    )
+    .map_err(map_bad_request)?;
     Ok(Json(state))
 }
 

@@ -1,0 +1,65 @@
+.qnc-qstory-markers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.qnc-qstory-markers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.qnc-qstory-markers-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.qnc-qstory-markers-add {
+  font-size: 0.85rem;
+}
+
+.qnc-qstory-markers-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.qnc-qstory-marker-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--qnc-border, #333);
+  border-radius: 4px;
+}
+
+.qnc-qstory-marker-index {
+  flex: 0 0 auto;
+  font-size: 0.8rem;
+}
+
+.qnc-qstory-marker-label-input {
+  flex: 1;
+  min-width: 8rem;
+  font-size: 0.9rem;
+}
+
+.qnc-qstory-marker-sec-input {
+  width: 6.5rem;
+  font-family: ui-monospace, monospace;
+}
+
+.qnc-qstory-marker-actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.qnc-qstory-marker-actions button {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.4rem;
+}

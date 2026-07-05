@@ -12,7 +12,7 @@
   ],
   "entry_js": "/plugins/story/static/qnc-story.js",
   "entry_css": "/plugins/story/static/qnc-story.css",
-  "asset_version": 93,
+  "asset_version": 106,
   "panel_id": "panel-storyboard",
   "api_namespace": "/api/story",
   "storage": "story",
@@ -116,6 +116,12 @@
         "action": "story.marker.move",
         "method": "POST",
         "path": "/api/story/marker/move",
+        "writes": ["story.state"]
+      },
+      {
+        "action": "story.marker.update",
+        "method": "POST",
+        "path": "/api/story/marker/update",
         "writes": ["story.state"]
       },
       {

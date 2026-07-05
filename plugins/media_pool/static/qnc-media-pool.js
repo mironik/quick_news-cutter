@@ -24,6 +24,7 @@ window.QNC = window.QNC || {};
     pollBusy: false,
     buildingTimeline: new Set(),
     transcribingClips: new Set(), // in-flight mutex only — not used for transcript UI status
+    translatingClips: new Set(), // in-flight mutex; transcript remains authoritative in DB
     liveTranscriptClip: null,
     liveSnapshot: null,
     lastPoolSignature: '',
@@ -34,6 +35,7 @@ window.QNC = window.QNC || {};
     controlSeq: 0,
     transportPositionClipId: '',
     transportPositionSec: 0,
+    activeEditPoint: '',
   };
 
   function snap(ctx) {
@@ -380,6 +382,7 @@ window.QNC = window.QNC || {};
           project_id: d?.project_id || snap().project_id || '',
           clips: oldClips,
           summary: d?.summary || snapSummary(),
+          import_pending_count: Math.max(0, Number(d?.import_pending_count || 0)),
           virtual_shots: d?.virtual_shots || snapVirtualShots(),
           workflow: d?.workflow || snapWorkflow(),
         });
@@ -418,6 +421,7 @@ window.QNC = window.QNC || {};
       project_id: d?.project_id || snap().project_id || '',
       clips: nextClips,
       summary: d?.summary || snapSummary(),
+      import_pending_count: Math.max(0, Number(d?.import_pending_count || 0)),
       virtual_shots: d?.virtual_shots || snapVirtualShots(),
       workflow: d?.workflow || snapWorkflow(),
     });
@@ -520,6 +524,15 @@ window.QNC = window.QNC || {};
     return workflowSelectedIds().filter((id) => ids().includes(id));
   }
 
+  function currentTranscriptionRange() {
+    const clipId = wfCurrentClipId();
+    if (!clipId || !clipById(clipId)) return null;
+    const start = wfMarkIn();
+    const end = wfMarkOut();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+    return { clip_id: clipId, start_sec: start, end_sec: end };
+  }
+
   function clipById(id) {
     return snapClips().find((c) => c.clip_id === id) || null;
   }
@@ -559,6 +572,17 @@ window.QNC = window.QNC || {};
     syncSelectAll();
     const tr = $('btn-transcribe');
     if (tr) tr.disabled = selectedIds().length === 0;
+    const range = ref('transcribe-range');
+    if (range) range.disabled = !currentTranscriptionRange();
+    const translate = ref('translate');
+    if (translate) {
+      translate.disabled = !selectedIds().some((id) => !!clipById(id)?.has_transcript);
+    }
+    const translateRange = ref('translate-range');
+    const activeRange = currentTranscriptionRange();
+    if (translateRange) {
+      translateRange.disabled = !activeRange || !clipById(activeRange.clip_id)?.has_transcript;
+    }
   }
 
   function syncTransport() {
@@ -974,11 +998,48 @@ window.QNC = window.QNC || {};
     return span;
   }
 
+  function transcriptLanguageLabel(code) {
+    const key = String(code || '').trim().toLowerCase().split(/[-_]/)[0];
+    return {
+      hr: 'hrvatski',
+      en: 'engleski',
+      de: 'njemački',
+      it: 'talijanski',
+      fr: 'francuski',
+      es: 'španjolski',
+      sl: 'slovenski',
+      sr: 'srpski',
+      bs: 'bosanski',
+      ru: 'ruski',
+      uk: 'ukrajinski',
+      ar: 'arapski',
+      zh: 'kineski',
+      ja: 'japanski',
+    }[key] || key || 'nepoznat';
+  }
+
+  function renderTranscriptLanguage(box, scroll, transcript) {
+    box.querySelector('.pool-transcript-language')?.remove();
+    const source = String(transcript?.source_language || '').trim();
+    const target = String(transcript?.language || '').trim();
+    if (!source && !target) return;
+    const meta = document.createElement('div');
+    meta.className = 'pool-transcript-language';
+    meta.textContent =
+      source && target && source !== target
+        ? 'Prepoznati jezik: ' + transcriptLanguageLabel(source) +
+          ' → prijevod: ' + transcriptLanguageLabel(target) +
+          (transcript?.partially_translated ? ' (djelomično)' : '')
+        : 'Jezik transkripta: ' + transcriptLanguageLabel(target || source);
+    box.insertBefore(meta, scroll);
+  }
+
   function beginLiveTranscript(clipId) {
     handles.liveTranscriptClip = clipId;
     const box = $('pool-active-transcript');
     if (!box) return;
     box.classList.remove('muted');
+    box.querySelector('.pool-transcript-language')?.remove();
     const scroll = ensureTranscriptShell(box);
     const body = scroll.querySelector('.pool-transcript-body');
     if (body) body.innerHTML = '';
@@ -1024,6 +1085,7 @@ window.QNC = window.QNC || {};
       return;
     }
     const scroll = ensureTranscriptShell(box);
+    renderTranscriptLanguage(box, scroll, transcript);
     const body = scroll.querySelector('.pool-transcript-body');
     if (!body) return;
     body.innerHTML = '';
@@ -1035,11 +1097,20 @@ window.QNC = window.QNC || {};
     if (player) highlightTranscriptAtTime(player.currentTime || 0);
   }
 
-  async function transcribeClipStream(clipId, pid) {
+  async function transcribeClipStream(clipId, pid, range) {
+    const request = {
+      clip_ids: [clipId],
+      language: 'auto',
+      project_id: pid,
+    };
+    if (range) {
+      request.start_sec = range.start_sec;
+      request.end_sec = range.end_sec;
+    }
     const res = await fetch('/api/ai-search/transcribe-stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clip_ids: [clipId], language: 'hr-HR', project_id: pid }),
+      body: JSON.stringify(request),
     });
     if (!res.ok) {
       const text = await res.text();
@@ -1093,20 +1164,6 @@ window.QNC = window.QNC || {};
       type: 'complete',
       transcript: { text: text.trim(), segments },
     };
-  }
-
-  async function persistTranscript(clipId, status, transcript) {
-    const activeCtx = sdkCtx;
-    if (!activeCtx?.action) {
-      throw new Error('[Media Pool] SDK nije spreman');
-    }
-    await activeCtx.action('transcript.save', {
-      project_id: poolProjectId(),
-      clip_id: clipId,
-      status: status || 'complete',
-      transcript: transcript || { text: '', segments: [] },
-    });
-    setPoolSnapshot(await activeCtx.store.reload('media_pool.clips'));
   }
 
   async function loadTranscript(clipId) {
@@ -1200,8 +1257,11 @@ window.QNC = window.QNC || {};
           '" title="' +
           QNC.esc((shot.source === 'ai' ? 'AI kadar' : 'Ručni kadar') + ' · ' + (shot.clip_id || '')) +
           '">' +
-          '<button type="button" class="pool-vshot-thumb" data-play-shot="' +
+          '<button type="button" class="pool-vshot-thumb' +
+          (wfActiveVirtualShotId() === shot.id && handles.activeEditPoint === 'in' ? ' is-editing' : '') +
+          '" data-play-shot="' +
           QNC.esc(shot.id) +
+          '" data-edit-point="in' +
           '"><img src="' +
           virtualShotThumbUrl(shot.id, 'in') +
           '" alt="" loading="lazy"/></button>' +
@@ -1212,8 +1272,11 @@ window.QNC = window.QNC || {};
           '</span><small>' +
           QNC.esc(shot.clip_id || '') +
           '</small></span>' +
-          '<button type="button" class="pool-vshot-thumb" data-play-shot="' +
+          '<button type="button" class="pool-vshot-thumb' +
+          (wfActiveVirtualShotId() === shot.id && handles.activeEditPoint === 'out' ? ' is-editing' : '') +
+          '" data-play-shot="' +
           QNC.esc(shot.id) +
+          '" data-edit-point="out' +
           '"><img src="' +
           virtualShotThumbUrl(shot.id, 'out') +
           '" alt="" loading="lazy"/></button></div>'
@@ -1223,22 +1286,24 @@ window.QNC = window.QNC || {};
     box.querySelectorAll('[data-play-shot]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const shot = shots.find((s) => s.id === btn.dataset.playShot);
-        if (shot) playVirtualShot(shot);
+        if (shot) playVirtualShot(shot, btn.dataset.editPoint || 'in');
       });
     });
   }
 
-  async function playVirtualShot(shot) {
+  async function playVirtualShot(shot, editPoint) {
     const clip = clipById(shot.clip_id);
     if (!clip) return;
+    handles.activeEditPoint = editPoint === 'out' ? 'out' : 'in';
     const inSec = Number(shot.in_seconds);
+    const targetSec = handles.activeEditPoint === 'out' ? Number(shot.out_seconds) : inSec;
     await writeWorkflow(sdkCtx, {
       mark_in_sec: inSec,
       mark_out_sec: Number(shot.out_seconds),
       active_virtual_shot_id: shot.id,
       current_clip_id: clip.clip_id,
     });
-    playClip(clip, inSec, false);
+    playClip(clip, targetSec, false);
     syncTransport();
     renderVirtualShots();
   }
@@ -1272,6 +1337,7 @@ window.QNC = window.QNC || {};
       current: wf.current_clip_id || '',
       playhead_frame: wf.playhead_frame || 0,
       playhead_tc: wf.playhead_tc || '',
+      import_pending_count: Math.max(0, Number(d?.import_pending_count || 0)),
     });
   }
 
@@ -1294,10 +1360,13 @@ window.QNC = window.QNC || {};
 
   function requestMissingTimelines() {
     if (QNC.getActiveTab?.() !== 'pool') return;
+    const currentClipId = wfCurrentClipId();
+    if (!currentClipId) return;
     const missing = snapClips()
       .filter((clip) => {
         const status = String(clip.filmstrip_status || 'missing');
         return (
+          clip.clip_id === currentClipId &&
           clip.transferred &&
           !(clip.timeline_seeks || []).length &&
           status !== 'building' &&
@@ -1364,12 +1433,16 @@ window.QNC = window.QNC || {};
   }
 
   function poolNeedsPoll() {
+    if (Math.max(0, Number(snap().import_pending_count || 0)) > 0) return true;
     if (importWatchActive()) return true;
+    const currentClipId = wfCurrentClipId();
+    if (!currentClipId) return false;
     return snapClips().some((clip) => {
       const status = String(clip.filmstrip_status || 'missing');
       return (
-        status === 'building' ||
-        (clip.transferred &&
+        (clip.clip_id === currentClipId && status === 'building') ||
+        (clip.clip_id === currentClipId &&
+          clip.transferred &&
           !(clip.timeline_seeks || []).length &&
           status !== 'ready' &&
           status !== 'error')
@@ -1381,6 +1454,7 @@ window.QNC = window.QNC || {};
     if (handles.pollTimer) return;
     handles.pollTimer = setInterval(() => {
       if (QNC.getActiveTab?.() !== 'pool') return;
+      if (!poolNeedsPoll()) return;
       pollPoolUpdates().catch((e) => QNC.log('[Media Pool] background update: ' + e.message, 'err'));
     }, 3000);
   }
@@ -1411,6 +1485,7 @@ window.QNC = window.QNC || {};
     activeCtx?.store?.invalidate?.('media_pool.clips');
     handles.buildingTimeline.clear();
     handles.transcribingClips.clear();
+    handles.translatingClips.clear();
     handles.liveSnapshot = null;
     handles.pollBusy = false;
     handles.lastPoolSignature = '';
@@ -1484,10 +1559,11 @@ window.QNC = window.QNC || {};
     }
     const fromTx = markTimeFromTranscript('in');
     const markIn = snapToFrame(fromTx != null ? fromTx : player.currentTime || 0, clip);
+    handles.activeEditPoint = 'in';
     const patch = {
       current_clip_id: clip.clip_id,
       mark_in_sec: markIn,
-      active_virtual_shot_id: '',
+      active_virtual_shot_id: wfActiveVirtualShotId(),
     };
     if (wfMarkOut() != null && wfMarkOut() <= markIn) {
       patch.mark_out_sec = null;
@@ -1508,12 +1584,13 @@ window.QNC = window.QNC || {};
     }
     const fromTx = markTimeFromTranscript('out');
     const markOut = snapToFrame(fromTx != null ? fromTx : player.currentTime || 0, clip);
+    handles.activeEditPoint = 'out';
     if (wfMarkIn() == null) QNC.setBox('Prvo označi IN (I).', 'err');
     if (markOut <= wfMarkIn()) QNC.setBox('OUT mora biti poslije IN točke.', 'err');
     await writeWorkflow(sdkCtx, {
       current_clip_id: clip.clip_id,
       mark_out_sec: markOut,
-      active_virtual_shot_id: '',
+      active_virtual_shot_id: wfActiveVirtualShotId(),
     });
     syncTransport();
     updateTranscriptChunkMarkers();
@@ -1541,8 +1618,11 @@ window.QNC = window.QNC || {};
     const pid = poolProjectId();
     try {
       QNC.setBox('Spremam virtualni kadar…', 'busy');
-      const d = await sdkCtx.action('virtual-shot.create', {
+      const activeShotId = wfActiveVirtualShotId();
+      const actionId = activeShotId ? 'virtual-shot.update' : 'virtual-shot.create';
+      const d = await sdkCtx.action(actionId, {
         project_id: pid,
+        shot_id: activeShotId || undefined,
         clip_id: clip.clip_id,
         in_seconds: inSec,
         out_seconds: outSec,
@@ -1553,13 +1633,17 @@ window.QNC = window.QNC || {};
       handles.thumbRev++;
       await writeWorkflow(sdkCtx, {
         active_virtual_shot_id: d?.shot?.id || '',
-        clear_marks: true,
       });
       markTranscriptIzrez();
       updateTranscriptChunkMarkers();
       syncTransport();
       await updateClipList();
-      QNC.setBox('Virtualni kadar spremljen (trajno u projektu).', 'ok');
+      QNC.setBox(
+        activeShotId
+          ? 'Virtualni kadar ažuriran (trajno u projektu).'
+          : 'Virtualni kadar spremljen (trajno u projektu).',
+        'ok'
+      );
       QNC.log(
         '[Pool] virtual shot ' + clip.clip_id + ' ' + formatDuration(inSec) + '–' + formatDuration(outSec),
         'ok'
@@ -1605,15 +1689,42 @@ window.QNC = window.QNC || {};
     }
   }
 
-  function stepPlayerByFrames(frameCount) {
+  async function stepPlayerByFrames(frameCount) {
     const player = $('pool-player');
     const clip = activePlayerClip();
     if (!player?.src || !clip) return;
-    const frame = 1 / fpsForClip(clip);
+    const fps = fpsForClip(clip);
+    const frame = 1 / fps;
     const duration = Number.isFinite(player.duration) ? player.duration : 0;
-    const next = (player.currentTime || 0) + frame * frameCount;
+    const activePoint = handles.activeEditPoint;
+    const activeShotId = wfActiveVirtualShotId();
+    const currentPoint =
+      activePoint === 'in' ? wfMarkIn() : activePoint === 'out' ? wfMarkOut() : null;
+    const next = (currentPoint != null ? currentPoint : player.currentTime || 0) + frame * frameCount;
     const pos = positionFromSeconds(clip, Math.max(0, Math.min(next, duration || next)));
     seekPlayerNow(clip, pos.seconds);
+    if (activePoint) {
+      const inSec = activePoint === 'in' ? pos.seconds : wfMarkIn();
+      const outSec = activePoint === 'out' ? pos.seconds : wfMarkOut();
+      if (inSec == null || outSec == null || outSec <= inSec) {
+        QNC.setBox('IN mora biti najmanje jedan frame prije OUT točke.', 'err');
+        return;
+      }
+      await writeWorkflow(sdkCtx, {
+        current_clip_id: clip.clip_id,
+        playhead_frame: pos.frame,
+        playhead_sec: pos.seconds,
+        playhead_tc: pos.tc,
+        playhead_fps: fps,
+        mark_in_sec: inSec,
+        mark_out_sec: outSec,
+        active_virtual_shot_id: activeShotId || '',
+      });
+      syncTransport();
+      renderVirtualShots();
+      await updateClipList();
+      return;
+    }
     persistPlayhead(clip, pos, { quiet: true }).catch((e) => QNC.setBox('Pool: ' + e.message, 'err'));
   }
 
@@ -1634,6 +1745,7 @@ window.QNC = window.QNC || {};
         save_virtual_shot: () => saveInOut(),
         step_back_frame: () => stepPlayerByFrames(-1),
         step_forward_frame: () => stepPlayerByFrames(1),
+        translate_transcript: () => translateTranscript(!!currentTranscriptionRange()),
       },
       {
         isActive: () => QNC.getActiveTab && QNC.getActiveTab() === 'pool',
@@ -1690,7 +1802,10 @@ window.QNC = window.QNC || {};
     ctx.on('mark.out', setMarkOut);
     ctx.on('virtual-shot.create', saveInOut);
     ctx.on('clips.refresh', refresh);
-    ctx.on('transcription.queue', transcribe);
+    ctx.on('transcription.queue', () => transcribe(false));
+    ctx.on('transcription.range', () => transcribe(true));
+    ctx.on('translation.queue', () => translateTranscript(false));
+    ctx.on('translation.range', () => translateTranscript(true));
     ctx.on('clip.toggle', (event) => {
       const id = String(event.payload?.clip_id || '').trim();
       if (!id) return;
@@ -1731,11 +1846,18 @@ window.QNC = window.QNC || {};
     }
   }
 
-  async function transcribe() {
+  async function transcribe(rangeOnly) {
     const pid = poolProjectId();
-    const list = selectedIds().filter((id) => snapClips().some((c) => c.clip_id === id));
+    const range = rangeOnly ? currentTranscriptionRange() : null;
+    const list = range
+      ? [range.clip_id]
+      : selectedIds().filter((id) => snapClips().some((c) => c.clip_id === id));
     if (!list.length) {
       QNC.setBox('Označi checkboxom clipove za transkripciju.', 'err');
+      return;
+    }
+    if (rangeOnly && !range) {
+      QNC.setBox('Za IN–OUT transkripciju otvori klip i postavi valjane IN/OUT oznake.', 'err');
       return;
     }
     try {
@@ -1757,27 +1879,24 @@ window.QNC = window.QNC || {};
         const id = list[i];
         if (handles.transcribingClips.has(id)) continue;
         const clip = clipById(id);
-        QNC.setBox('Transkripcija ' + (i + 1) + '/' + list.length + ': ' + id, 'busy');
+        const rangeLabel = range
+          ? ' (' + formatDuration(range.start_sec) + '–' + formatDuration(range.end_sec) + ')'
+          : '';
+        QNC.setBox('Transkripcija ' + (i + 1) + '/' + list.length + ': ' + id + rangeLabel, 'busy');
         handles.transcribingClips.add(id);
         if (clip) {
           beginLiveTranscript(id);
-          playClip(clip, 0, true).catch(() => {});
         }
         try {
-          await persistTranscript(id, 'pending', { text: '', segments: [] });
-          renderRows();
-          const last = await transcribeClipStream(id, pid);
+          const last = await transcribeClipStream(id, pid, range);
           if (last?.type === 'complete') {
-            await persistTranscript(id, 'complete', last.transcript || { text: '', segments: [] });
             finishLiveTranscript(id);
             ok++;
           } else {
-            await persistTranscript(id, 'failed', { text: '', segments: [] });
             finishLiveTranscript(id);
             fail++;
           }
         } catch (e) {
-          await persistTranscript(id, 'failed', { text: '', segments: [] }).catch(() => {});
           finishLiveTranscript(id);
           fail++;
           if (QNC.getActiveTab && QNC.getActiveTab() === 'pool') {
@@ -1785,13 +1904,76 @@ window.QNC = window.QNC || {};
           }
         }
         handles.transcribingClips.delete(id);
-        renderRows();
       }
-      await refresh();
+      await loadPool();
       QNC.setBox('Transkripcija: ' + ok + ' OK, ' + fail + ' greška', fail ? 'err' : 'ok');
     } finally {
       handles.liveTranscriptClip = null;
       if (btn) btn.disabled = false;
+    }
+  }
+
+  async function translateTranscript(rangeOnly) {
+    const pid = poolProjectId();
+    const range = rangeOnly ? currentTranscriptionRange() : null;
+    if (rangeOnly && !range) {
+      QNC.setBox('Za djelomični prijevod postavi valjane IN/OUT oznake.', 'err');
+      return;
+    }
+    const list = range
+      ? [range.clip_id]
+      : selectedIds().filter((id) => !!clipById(id)?.has_transcript);
+    if (!list.length) {
+      QNC.setBox('Označi klip koji već ima transkript.', 'err');
+      return;
+    }
+    try {
+      const health = await QNC.api('GET', '/api/translation/health');
+      if (health.status !== 'ok') {
+        QNC.setBox(health.message || 'Lokalni prijevod nije spreman.', 'err');
+        return;
+      }
+    } catch (e) {
+      QNC.setBox('Prijevod: ' + e.message, 'err');
+      return;
+    }
+
+    const wholeButton = ref('translate');
+    const rangeButton = ref('translate-range');
+    if (wholeButton) wholeButton.disabled = true;
+    if (rangeButton) rangeButton.disabled = true;
+    let ok = 0;
+    let fail = 0;
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const clipId = list[i];
+        if (handles.translatingClips.has(clipId)) continue;
+        handles.translatingClips.add(clipId);
+        const scope = range
+          ? ' (' + formatDuration(range.start_sec) + '–' + formatDuration(range.end_sec) + ')'
+          : '';
+        QNC.setBox('Prijevod ' + (i + 1) + '/' + list.length + ': ' + clipId + scope, 'busy');
+        try {
+          await QNC.api('POST', '/api/ai-search/translate-transcript', {
+            project_id: pid,
+            clip_id: clipId,
+            ...(range
+              ? { start_sec: range.start_sec, end_sec: range.end_sec }
+              : {}),
+          });
+          if (wfCurrentClipId() === clipId) await loadTranscript(clipId);
+          ok++;
+        } catch (e) {
+          fail++;
+          QNC.setBox('Prijevod: ' + (e.message || 'greška'), 'err');
+        } finally {
+          handles.translatingClips.delete(clipId);
+        }
+      }
+      await loadPool();
+      QNC.setBox('Prijevod: ' + ok + ' OK, ' + fail + ' greška', fail ? 'err' : 'ok');
+    } finally {
+      updateUi();
     }
   }
 

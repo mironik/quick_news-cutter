@@ -1,0 +1,234 @@
+/* QStory workspace owns only tab-level layout. */
+
+#panel-qstoryboard.qstory-panel.tab-panel.active .qstory-main {
+  flex: 1 1 0;
+  min-height: 120px;
+}
+
+#panel-qstoryboard .qstory-main {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+  border: 1px solid #3a3a3a;
+  overflow: hidden;
+  background: #1c1c1c;
+}
+
+#panel-qstoryboard .qstory-virtual-timeline-col {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 8px 10px 10px;
+  border-top: 1px solid #3a3a3a;
+  background: #111;
+}
+
+#panel-qstoryboard .qstory-virtual-timeline-col:empty {
+  display: none;
+}
+
+#panel-qstoryboard .qstory-virtual-timeline-col[data-source-mode='all'] {
+  padding: 8px 10px;
+}
+
+#panel-qstoryboard .qstory-source-empty {
+  min-height: 132px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed #3d3d3d;
+  color: #929292;
+  background: #151515;
+}
+
+#panel-qstoryboard .qstory-source-editor {
+  display: block;
+  min-width: 0;
+}
+
+#panel-qstoryboard .qstory-source-editor-workspace {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#panel-qstoryboard .qstory-source-editor-header,
+#panel-qstoryboard .qstory-source-editor-footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: #bcbcbc;
+  font-size: 0.72rem;
+}
+
+#panel-qstoryboard .qstory-source-editor-header strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #eee;
+}
+
+#panel-qstoryboard .qstory-source-editor-header button,
+#panel-qstoryboard .qstory-source-editor-footer button {
+  border: 1px solid #4a4a4a;
+  padding: 5px 9px;
+  color: #ddd;
+  background: #252525;
+  cursor: pointer;
+}
+
+#panel-qstoryboard .qstory-source-editor-header button:hover,
+#panel-qstoryboard .qstory-source-editor-footer button:hover {
+  border-color: #6a6a6a;
+  background: #303030;
+}
+
+#panel-qstoryboard .qstory-source-editor-footer {
+  justify-content: flex-end;
+}
+
+#panel-qstoryboard .qstory-source-editor-footer span {
+  white-space: nowrap;
+}
+
+#panel-qstoryboard .qstory-source-editor-footer b {
+  color: #f0b400;
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+}
+
+#panel-qstoryboard .qstory-source-editor-footer button.is-primary {
+  border-color: #167765;
+  color: #fff;
+  background: #12604f;
+}
+
+#panel-qstoryboard .qstory-source-editor-timeline {
+  min-width: 0;
+  min-height: 136px;
+}
+
+@media (max-width: 1050px) {
+  #panel-qstoryboard .qstory-source-editor-footer span {
+    display: none;
+  }
+}
+
+#panel-qstoryboard .qstory-workspace {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(260px, 42%) 1px minmax(280px, 1fr);
+  grid-template-rows: 1fr;
+  gap: 0;
+  overflow: hidden;
+  background: #1c1c1c;
+}
+
+#panel-qstoryboard .qstory-left-col {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: #1a1a1a;
+}
+
+#panel-qstoryboard .qstory-timeline-col {
+  grid-column: 3;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  box-sizing: border-box;
+  background: #141414;
+}
+
+#panel-qstoryboard .qstory-sdk-panel {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#panel-qstoryboard .qstory-divider {
+  background: #3a3a3a;
+  width: 1px;
+  grid-column: 2;
+  grid-row: 1;
+}
+
+#panel-qstoryboard .qnc-qstory-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+
+#panel-qstoryboard.qnc-shell-plugin-tab.qstory-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+
+#panel-qstoryboard .qnc-shell-plugin-tab-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.qstory-video-strip {
+  flex: 1 1 auto;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  color: #888;
+  background: linear-gradient(180deg, #1a1a1a 0%, #101010 100%);
+  border: 1px solid #333;
+}
+
+.qstory-marker-slots,
+.qstory-cover-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.qstory-marker-slots .qstory-marker-slot {
+  pointer-events: auto;
+}
+
+.qstory-cut-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #e6e6e6;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.qstory-cut-progress {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(180, 180, 180, 0.08);
+  pointer-events: none;
+  z-index: 1;
+}
