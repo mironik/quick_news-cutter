@@ -42,6 +42,11 @@
   background: #151515;
 }
 
+#panel-qstoryboard .qstory-source-empty[hidden],
+#panel-qstoryboard .qstory-source-editor-workspace[hidden] {
+  display: none !important;
+}
+
 #panel-qstoryboard .qstory-source-editor {
   display: block;
   min-width: 0;
