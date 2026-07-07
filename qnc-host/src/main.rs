@@ -20,6 +20,7 @@ mod config;
 mod db_first;
 mod design;
 mod design_db;
+mod editor_assets;
 mod filmstrip;
 mod frame_time;
 mod ingest;

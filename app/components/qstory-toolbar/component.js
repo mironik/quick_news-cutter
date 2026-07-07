@@ -43,12 +43,25 @@ window.QNC = window.QNC || {};
     else panel.insertBefore(group, panel.firstChild);
   }
 
+  function ensureExportButton(panel) {
+    if (!panel || panel.querySelector('[data-action="export-xml"]')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'qnc-ui-button';
+    btn.dataset.action = 'export-xml';
+    btn.title = 'Export za DaVinci Resolve';
+    btn.textContent = 'Export XML';
+    const refresh = panel.querySelector('[data-action="refresh"]');
+    panel.insertBefore(btn, refresh || null);
+  }
+
   function mount(root, options) {
     const panel = panelRoot(root);
     if (!panel || panel.dataset.qncComponentMounted === '1') return panel;
     panel.dataset.qncComponentMounted = '1';
     ensureCreateButtons(panel);
     ensurePlayButton(panel);
+    ensureExportButton(panel);
     const pluginId = options?.pluginId || panel.dataset.hostPluginId || 'qstory';
     panel.dataset.hostPluginId = pluginId;
     panel.addEventListener('click', (ev) => {
@@ -58,6 +71,10 @@ window.QNC = window.QNC || {};
       ev.preventDefault();
       if (action === 'refresh') {
         emit(pluginId, 'qstory.refresh', {});
+        return;
+      }
+      if (action === 'export-xml') {
+        emit(pluginId, 'qstory.export_xml', {});
         return;
       }
       if (action === 'play-toggle') {
@@ -77,6 +94,7 @@ window.QNC = window.QNC || {};
     if (panel.dataset.qncComponentMounted !== '1') mount(panel, options);
     ensureCreateButtons(panel);
     ensurePlayButton(panel);
+    ensureExportButton(panel);
     const m = data || {};
     const shots = Array.isArray(m.virtual_shots) ? m.virtual_shots.length : 0;
     const shotEl = panel.querySelector('[data-qnc-slot="shot-count"]');
@@ -102,8 +120,10 @@ window.QNC = window.QNC || {};
       const isPlay = action === 'play-toggle';
       const isCreate = action === 'create-part';
       const isRefresh = action === 'refresh';
+      const isExport = action === 'export-xml';
       const disabled =
         (isPlay && (!!m.busy || m.can_play === false)) ||
+        (isExport && (!Array.isArray(m.parts) || m.parts.length === 0)) ||
         (!isPlay && !isCreate && !isRefresh && !!m.busy);
       btn.toggleAttribute('disabled', disabled);
     });

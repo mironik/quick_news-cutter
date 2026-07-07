@@ -1,0 +1,39 @@
+{
+  "component_id": "qstory-source-editor",
+  "global_id": "qstory-source-editor",
+  "version": "144",
+  "source_plugin_id": "qstory",
+  "kind": "panel",
+  "description": "QStory All source editor — prezentacija i intenti bez poslovnog stanja.",
+  "embeddable": true,
+  "path": "/app/components/qstory-source-editor/component.html",
+  "package": "/app/components/qstory-source-editor",
+  "assets": {
+    "css": [],
+    "js": ["/app/components/qstory-source-editor/component.js"]
+  },
+  "variants": {},
+  "contract": {
+    "version": 1,
+    "inputs": [
+      "empty",
+      "empty_text",
+      "clip_label",
+      "in_label",
+      "out_label",
+      "duration_label",
+      "timeline"
+    ],
+    "slots": ["empty", "workspace", "clip", "in", "out", "duration", "timeline"],
+    "events": [
+      {
+        "action": "qstory_source_editor.action",
+        "payload": { "action": "string" }
+      }
+    ],
+    "backend_actions": [],
+    "requires": ["QNC.componentBus"],
+    "requires_components": ["qstory-main-timeline"],
+    "owns_state": false
+  }
+}

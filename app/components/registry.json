@@ -220,7 +220,7 @@
     "media-thumb": {
       "global_id": "media-thumb",
       "component_id": "media-thumb",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "source_plugin_id": "core",
       "kind": "atom",
       "description": "Jedna video sličica — poster ili filmstrip frame.",
@@ -247,7 +247,7 @@
     "filmstrip-viewer": {
       "global_id": "filmstrip-viewer",
       "component_id": "filmstrip-viewer",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "source_plugin_id": "core",
       "kind": "panel",
       "description": "Prenosivi filmstrip viewer — globalna QNC komponenta.",
@@ -311,7 +311,7 @@
     "editorial-timeline": {
       "global_id": "editorial-timeline",
       "component_id": "editorial-timeline",
-      "version": "1.1.7",
+      "version": "1.1.8",
       "source_plugin_id": "core",
       "kind": "panel",
       "description": "Shared filmstrip renderer.",
@@ -1281,7 +1281,7 @@
     "story-virtual-shots": {
       "global_id": "story-virtual-shots",
       "component_id": "story-virtual-shots",
-      "version": "1.3.1",
+      "version": "1.3.2",
       "source_plugin_id": "story",
       "kind": "panel",
       "description": "Virtual shots strip (left column).",
@@ -1616,7 +1616,7 @@
     "qstory-tab-layout": {
       "global_id": "qstory-tab-layout",
       "component_id": "qstory-tab-layout",
-      "version": "1.2.1",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "layout",
       "description": "QStory tab — Jetson editorial workspace layout.",
@@ -1643,15 +1643,44 @@
           "qstory-toolbar",
           "qstory-preview-overlay",
           "qstory-virtual-shots",
+          "qstory-source-editor",
           "qstory-main-timeline"
         ],
+        "owns_state": false
+      }
+    },
+    "qstory-source-editor": {
+      "global_id": "qstory-source-editor",
+      "component_id": "qstory-source-editor",
+      "version": "144",
+      "source_plugin_id": "qstory",
+      "kind": "panel",
+      "description": "QStory All source editor — prezentacija i intenti bez poslovnog stanja.",
+      "embeddable": true,
+      "path": "/app/components/qstory-source-editor/component.html",
+      "package": "/app/components/qstory-source-editor",
+      "assets": {
+        "css": [],
+        "js": ["/app/components/qstory-source-editor/component.js"]
+      },
+      "variants": {},
+      "contract": {
+        "version": 1,
+        "inputs": ["empty", "empty_text", "clip_label", "in_label", "out_label", "duration_label", "timeline"],
+        "slots": ["empty", "workspace", "clip", "in", "out", "duration", "timeline"],
+        "events": [
+          { "action": "qstory_source_editor.action", "payload": { "action": "string" } }
+        ],
+        "backend_actions": [],
+        "requires": ["QNC.componentBus"],
+        "requires_components": ["qstory-main-timeline"],
         "owns_state": false
       }
     },
     "qstory-main-timeline": {
       "global_id": "qstory-main-timeline",
       "component_id": "qstory-main-timeline",
-      "version": "1.6.4",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "Main timeline root element for one QStory segment.",
@@ -1673,6 +1702,7 @@
           { "action": "qstory_main_timeline.slot.select", "payload": { "part_id": "string", "slot_id": "string", "slot_index": "number" } },
           { "action": "qstory_main_timeline.cover.select", "payload": { "part_id": "string", "cover_id": "string" } },
           { "action": "qstory_main_timeline.marker.select", "payload": { "part_id": "string", "marker_id": "string" } },
+          { "action": "qstory_main_timeline.pin.select", "payload": { "part_id": "string", "clip_id": "string", "pin_id": "string", "pin_kind": "string" } },
           { "action": "qstory_main_timeline.delete", "payload": { "id": "string", "mode": "string", "kind": "string", "clip_id": "string" } }
         ],
         "backend_actions": [],
@@ -1684,7 +1714,7 @@
     "qstory-virtual-shots": {
       "global_id": "qstory-virtual-shots",
       "component_id": "qstory-virtual-shots",
-      "version": "1.4.1",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "Virtual shots strip (left column).",
@@ -1698,7 +1728,7 @@
       "variants": {},
       "contract": {
         "version": 1,
-        "inputs": ["virtual_shots", "all_clips", "selected_shot_id", "source_mode", "selected_all_clip_id"],
+        "inputs": ["virtual_shots", "all_clips", "selected_shot_id", "source_mode", "selected_all_clip_id", "source_playing", "playing", "paused", "quick_cover_mode"],
         "slots": ["virtual-shot-items", "all-clip-items"],
         "events": [{ "action": "qstory.shot.select", "payload": { "virtual_shot_id": "string" } }],
         "backend_actions": [],
@@ -1710,7 +1740,7 @@
     "qstory-preview-overlay": {
       "global_id": "qstory-preview-overlay",
       "component_id": "qstory-preview-overlay",
-      "version": "1.1.0",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "QStory playback preview overlay.",
@@ -1736,7 +1766,7 @@
     "qstory-toolbar": {
       "global_id": "qstory-toolbar",
       "component_id": "qstory-toolbar",
-      "version": "1.0.3",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "QStory toolbar — add/reorder/delete part intents.",
@@ -1754,6 +1784,7 @@
         "slots": [],
         "events": [
           { "action": "qstory.play_toggle", "payload": {} },
+          { "action": "qstory.export_xml", "payload": {} },
           { "action": "qstory.part.create", "payload": { "kind": "string" } },
           { "action": "qstory.part.delete", "payload": {} },
           { "action": "qstory.part.reorder", "payload": { "direction": "string" } }
@@ -1771,7 +1802,7 @@
     "qstory-parts-list": {
       "global_id": "qstory-parts-list",
       "component_id": "qstory-parts-list",
-      "version": "1.0.0",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "QStory parts list — render + select intent.",
@@ -1799,7 +1830,7 @@
     "qstory-part-editor": {
       "global_id": "qstory-part-editor",
       "component_id": "qstory-part-editor",
-      "version": "1.0.0",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "QStory part editor — title/text/kind save intent.",
@@ -1835,7 +1866,7 @@
     "qstory-markers-list": {
       "global_id": "qstory-markers-list",
       "component_id": "qstory-markers-list",
-      "version": "1.1.0",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "QStory markers list — create, rename, retime and delete marker intents.",
@@ -1879,7 +1910,7 @@
     "qstory-marker-slots-list": {
       "global_id": "qstory-marker-slots-list",
       "component_id": "qstory-marker-slots-list",
-      "version": "1.0.0",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "QStory marker slots list — render + select slot intent.",
@@ -1910,7 +1941,7 @@
     "qstory-covers-list": {
       "global_id": "qstory-covers-list",
       "component_id": "qstory-covers-list",
-      "version": "1.0.0",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "QStory covers list — create/select/delete cover intents for selected slot.",
@@ -1953,7 +1984,7 @@
     "qstory-cover-editor": {
       "global_id": "qstory-cover-editor",
       "component_id": "qstory-cover-editor",
-      "version": "1.0.0",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "QStory cover editor — title/note save and delete intents.",
@@ -1992,7 +2023,7 @@
     "qstory-wrap-timeline": {
       "global_id": "qstory-wrap-timeline",
       "component_id": "qstory-wrap-timeline",
-      "version": "1.0.1",
+      "version": "144",
       "source_plugin_id": "qstory",
       "kind": "panel",
       "description": "Wrap timeline — all qstory segments flow as proportional blocks, wrapping to next row like text.",

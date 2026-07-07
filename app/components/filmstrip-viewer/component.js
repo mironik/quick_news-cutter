@@ -229,8 +229,10 @@ window.QNC = window.QNC || {};
     if (!clipId) return [];
     const projectId = input?.projectId || input?.project_id || (QNC.getProjectId ? QNC.getProjectId() : '');
     const slots = Number(input?.slots || DEFAULTS.defaultSlots);
+    const apiBase = String(input?.apiBase || input?.api_base || '').trim();
+    if (!apiBase) return [];
     const url =
-      '/api/media-pool/filmstrip?clip_id=' +
+      apiBase.replace(/\/$/, '') + '/filmstrip?clip_id=' +
       encodeURIComponent(clipId) +
       '&project_id=' +
       encodeURIComponent(projectId || '');
@@ -241,7 +243,13 @@ window.QNC = window.QNC || {};
     const ranged = framesInRange(data.frames || [], input?.inSeconds ?? input?.in_seconds, input?.outSeconds ?? input?.out_seconds);
     return sampleFrames(ranged, slots).map((frame) => ({
       ...frame,
-      url: frame.url || frame.thumb_url || defaultThumbUrl(clipId, frame.seek_sec ?? frame.seek ?? 0, { projectId }),
+      url:
+        frame.url ||
+        frame.thumb_url ||
+        defaultThumbUrl(clipId, frame.seek_sec ?? frame.seek ?? 0, {
+          projectId,
+          apiBase: apiBase.replace(/\/$/, '') + '/thumbnail',
+        }),
     }));
   }
 
@@ -275,8 +283,9 @@ window.QNC = window.QNC || {};
     }
     const pid = o.projectId || (QNC.getProjectId ? QNC.getProjectId() : '');
     const rev = o.thumbRev != null ? o.thumbRev : 0;
+    if (!String(o.apiBase || '').trim()) return '';
     return (
-      '/api/media-pool/thumbnail?clip_id=' +
+      String(o.apiBase).replace(/\/$/, '') + '?clip_id=' +
       encodeURIComponent(clipId) +
       '&seek=' +
       Number(seek).toFixed(3) +

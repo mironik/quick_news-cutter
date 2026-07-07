@@ -1,7 +1,7 @@
 {
   "component_id": "qstory-wrap-timeline",
   "global_id": "qstory-wrap-timeline",
-  "version": "1.0.1",
+  "version": "144",
   "source_plugin_id": "qstory",
   "kind": "panel",
   "description": "Wrap timeline — all qstory segments flow as proportional blocks, wrapping to next row like text.",

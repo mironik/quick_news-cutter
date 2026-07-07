@@ -2,9 +2,10 @@
   <div class="qstory-play-panel" role="region" aria-label="QStory preview">
     <button type="button" class="qnc-ui-button qnc-ui-button-quiet qstory-play-close" data-action="preview-close" title="Zatvori">×</button>
     <div class="qstory-play-video-wrap">
-      <video class="qstory-play-video qstory-main-player" data-qnc-ref="overlay-player" data-qnc-qstory-active="1" preload="auto" playsinline tabindex="-1"></video>
-      <video class="qstory-play-video qstory-main-player qstory-main-player-buffer" data-qnc-ref="overlay-player-buffer" preload="auto" playsinline tabindex="-1" hidden></video>
-      <video class="qstory-play-video qstory-cover-player" data-qnc-ref="cover-player" preload="auto" playsinline tabindex="-1" hidden></video>
+      <video class="qstory-play-video qstory-main-player" data-qnc-ref="overlay-player" data-qnc-qstory-active="1" preload="metadata" playsinline controls></video>
+      <video class="qstory-play-video qstory-main-player qstory-main-player-buffer" data-qnc-ref="overlay-player-buffer" preload="metadata" playsinline controls hidden></video>
+      <video class="qstory-play-video qstory-cover-player" data-qnc-ref="cover-player" data-qnc-qstory-cover-active="1" preload="metadata" playsinline muted tabindex="-1" hidden></video>
+      <video class="qstory-play-video qstory-cover-player qstory-cover-player-buffer" data-qnc-ref="cover-player-buffer" data-qnc-qstory-cover-active="0" preload="metadata" playsinline muted tabindex="-1" hidden></video>
       <div class="qstory-play-off-blank" data-qnc-ref="play-off-blank" hidden>Off</div>
     </div>
     <div class="qstory-play-label muted" data-qnc-slot="preview-label">—</div>

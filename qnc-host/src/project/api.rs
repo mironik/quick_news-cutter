@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::app_state::AppState;
 
 use super::collab::{start_session, touch_session};
-use super::db::{open_global, ProjectPaths};
+use super::db::{open_global, project_data_revision_snapshot, ProjectPaths};
 use super::keyboard_settings::{list_keyboard_presets, load_keyboard_user, save_keyboard_user};
 use super::store::{
     cleanup_orphan_project_dirs, create_project, delete_projects, get_active_project_id,
@@ -94,6 +94,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/projects/{project_id}/workspace",
             get(api_project_workspace_get),
+        )
+        .route(
+            "/api/projects/{project_id}/data-revision",
+            get(api_project_data_revision_get),
         )
         .route(
             "/api/project-templates",
@@ -369,6 +373,15 @@ async fn api_project_workspace_get(
         get_project_workspace(conn, &app.project.paths, &project_id).map_err(|e| e.to_string())
     })?;
     Ok(Json(json!({ "status": "ok", "workspace": workspace })))
+}
+
+async fn api_project_data_revision_get(
+    State(app): State<AppState>,
+    Path(project_id): Path<String>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let revision = project_data_revision_snapshot(&app.project.paths, &project_id)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    Ok(Json(json!({ "status": "ok", "revision": revision })))
 }
 
 #[derive(serde::Deserialize)]

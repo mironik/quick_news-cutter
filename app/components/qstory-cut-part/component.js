@@ -128,6 +128,7 @@ window.QNC = window.QNC || {};
         label: inFallback,
         key: inFallback,
         tc: inTc,
+        selected: String(active.active_edge || '') === 'in',
       },
       {
         id: String(active.id || active.range_id || 'io-out') + ':out',
@@ -136,6 +137,7 @@ window.QNC = window.QNC || {};
         label: outFallback,
         key: outFallback,
         tc: outTc,
+        selected: String(active.active_edge || '') === 'out',
       },
     ];
   }
@@ -290,26 +292,28 @@ window.QNC = window.QNC || {};
     );
   }
 
-  function pinHtml(pin, index, labelOpts) {
-    const opts = labelOpts && typeof labelOpts === 'object' ? labelOpts : { marker: String(labelOpts || '—') };
-    const markerFallback = String(opts.marker || '—');
-    const inFallback = String(opts.in || 'I');
-    const outFallback = String(opts.out || 'O');
+  function pinHtml(pin, index) {
     const left = pctFromItem(pin, 'left', pctFromItem(pin, 'pct', 0));
     const kind = classToken(pin?.kind || pin?.type || 'marker');
     const label =
       kind === 'in'
-        ? String(pin?.label || pin?.key || inFallback)
+        ? 'I'
         : kind === 'out'
-          ? String(pin?.label || pin?.key || outFallback)
-          : String(pin?.label || pin?.tc || markerFallback);
+          ? 'O'
+          : 'M';
+    const title =
+      kind === 'marker'
+        ? String(pin?.tc || pin?.label || 'M marker')
+        : String(pin?.tc || (kind === 'out' ? 'OUT marker' : 'IN marker'));
     const edgeClass = left <= 0.5 ? ' is-start' : left >= 99.5 ? ' is-end' : '';
-    const markerAttrs =
+    const interactionAttrs =
       kind === 'marker'
         ? ' data-qnc-timeline-item="marker" data-marker-id="' +
           esc(pin?.marker_id || pin?.id || index) +
           '"'
-        : '';
+        : kind === 'in' || kind === 'out'
+          ? ' data-qnc-timeline-item="pin" data-pin-kind="' + esc(kind) + '"'
+          : '';
     return (
       '<span class="qstory-main-timeline-pin qstory-main-timeline-pin-' +
       kind +
@@ -318,8 +322,10 @@ window.QNC = window.QNC || {};
       '" data-pin-id="' +
       esc(pin?.pin_id || pin?.marker_id || pin?.id || index) +
       '"' +
-      markerAttrs +
-      ' style="left:' +
+      interactionAttrs +
+      ' title="' +
+      esc(title) +
+      '" style="left:' +
       left +
       '%"><span class="qstory-main-timeline-pin-label">' +
       esc(label) +
@@ -431,6 +437,32 @@ window.QNC = window.QNC || {};
       panel.querySelector('[data-track-id="' + id + '"]')?.setAttribute('data-track-state', model.tracks[id]);
       panel.querySelector('[data-track-label="' + id + '"]')?.setAttribute('data-track-state', model.tracks[id]);
     });
+    const expanded = String(panel.dataset.expandedAudio || '');
+    if (expanded && model.tracks[expanded] === 'off') setExpandedAudio(panel, '');
+  }
+
+  function syncVideoPinLaneBounds(panel) {
+    const gap = '3px';
+    const audioH = 'var(--qstory-main-timeline-audio-h)';
+    const expandedH = 'var(--qstory-main-timeline-audio-expanded-h)';
+    const expanded = String(panel.dataset.expandedAudio || '');
+    const top = expanded === 'audio-1' ? expandedH : audioH;
+    const bottom = expanded === 'audio-2' ? expandedH : audioH;
+    panel.style.setProperty('--qstory-v-lane-top', 'calc(' + top + ' + ' + gap + ')');
+    panel.style.setProperty('--qstory-v-lane-bottom', 'calc(' + bottom + ' + ' + gap + ')');
+  }
+
+  function setExpandedAudio(panel, trackId) {
+    const next = trackId === 'audio-1' || trackId === 'audio-2' ? trackId : '';
+    panel.dataset.expandedAudio = next;
+    panel.classList.toggle('has-expanded-audio', !!next);
+    ['audio-1', 'audio-2'].forEach((id) => {
+      const expanded = id === next;
+      panel.querySelector('[data-track-id="' + id + '"]')?.classList.toggle('is-audio-expanded', expanded);
+      const button = panel.querySelector('[data-qstory-audio-toggle="' + id + '"]');
+      if (button) button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    });
+    syncVideoPinLaneBounds(panel);
   }
 
   function paintPlayhead(panel, model) {
@@ -443,7 +475,11 @@ window.QNC = window.QNC || {};
       playhead.style.transform = '';
       playhead.style.left = pct + '%';
     }
-    if (tc) tc.textContent = model.playheadTc || '00:00:00:00';
+    if (tc) {
+      tc.textContent = model.playheadTc || '00:00:00:00';
+      tc.style.left = pct + '%';
+      tc.classList.toggle('is-near-end', model.playheadRatio >= 0.82);
+    }
     panel.classList.toggle(
       'has-playhead',
       model.showPlayhead && model.playheadRatio >= 0 && model.playheadRatio <= 1
@@ -584,6 +620,16 @@ window.QNC = window.QNC || {};
     panel.dataset.qncTimelineBound = '1';
 
     panel.addEventListener('click', (ev) => {
+      const audioToggle = ev.target.closest('[data-qstory-audio-toggle]');
+      if (audioToggle) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const trackId = String(audioToggle.dataset.qstoryAudioToggle || '');
+        setExpandedAudio(panel, panel.dataset.expandedAudio === trackId ? '' : trackId);
+        window.dispatchEvent(new Event('resize'));
+        return;
+      }
+
       const action = ev.target.closest('[data-qnc-action]');
       if (action) {
         ev.preventDefault();
@@ -651,6 +697,19 @@ window.QNC = window.QNC || {};
             panel
           );
           return;
+        } else if (kind === 'pin') {
+          emit(
+            panel,
+            'qstory_main_timeline.pin.select',
+            {
+              part_id: panel.dataset.partId || '',
+              clip_id: panel.dataset.clipId || '',
+              pin_id: item.getAttribute('data-pin-id') || '',
+              pin_kind: item.getAttribute('data-pin-kind') || '',
+            },
+            panel
+          );
+          return;
         }
       }
 
@@ -682,7 +741,11 @@ window.QNC = window.QNC || {};
     const stack = el('div', 'qstory-main-timeline-track-stack', 'track-stack');
 
     const a1row = el('div', 'qstory-main-timeline-track-row qstory-main-timeline-track-row-a1', null, { trackId: 'audio-1' });
-    const a1lbl = el('span', 'qstory-main-timeline-track-label-left', 'track-label-a1'); a1lbl.textContent = 'Audio 1';
+    const a1lbl = el('button', 'qstory-main-timeline-track-label-left', 'track-label-a1', { qstoryAudioToggle: 'audio-1' });
+    a1lbl.type = 'button';
+    a1lbl.textContent = 'A1';
+    a1lbl.title = 'Proširi ili sažmi A1';
+    a1lbl.setAttribute('aria-expanded', 'false');
     const a1track = el('div', 'qstory-main-timeline-audio-track qstory-main-timeline-audio-primary', 'audio-1');
     const a1wave = el('span', 'qstory-main-timeline-audio-wave', null); a1wave.setAttribute('aria-hidden', 'true');
     const a1tl = el('span', 'qstory-main-timeline-track-label', 'audio-1-label'); a1tl.textContent = 'A1 - Kostur';
@@ -691,7 +754,7 @@ window.QNC = window.QNC || {};
     a1row.append(a1lbl, a1track);
 
     const vrow = el('div', 'qstory-main-timeline-track-row qstory-main-timeline-track-row-v', null, { trackId: 'video' });
-    const vlbl = el('span', 'qstory-main-timeline-track-label-left', 'track-label-v'); vlbl.textContent = 'Video 1';
+    const vlbl = el('span', 'qstory-main-timeline-track-label-left', 'track-label-v'); vlbl.textContent = 'V';
     const vblock = el('div', 'qstory-main-timeline-video-block', 'video-block');
     const varea = el('div', 'qstory-main-timeline-video-area', 'video-area');
     varea.append(
@@ -708,7 +771,11 @@ window.QNC = window.QNC || {};
     vrow.append(vlbl, vblock);
 
     const a2row = el('div', 'qstory-main-timeline-track-row qstory-main-timeline-track-row-a2', null, { trackId: 'audio-2' });
-    const a2lbl = el('span', 'qstory-main-timeline-track-label-left', 'track-label-a2'); a2lbl.textContent = 'Audio 2';
+    const a2lbl = el('button', 'qstory-main-timeline-track-label-left', 'track-label-a2', { qstoryAudioToggle: 'audio-2' });
+    a2lbl.type = 'button';
+    a2lbl.textContent = 'A2';
+    a2lbl.title = 'Proširi ili sažmi A2';
+    a2lbl.setAttribute('aria-expanded', 'false');
     const a2track = el('div', 'qstory-main-timeline-audio-track qstory-main-timeline-audio-secondary', 'audio-2');
     const a2wave = el('span', 'qstory-main-timeline-audio-wave qstory-main-timeline-audio-wave-secondary', null); a2wave.setAttribute('aria-hidden', 'true');
     const a2tl = el('span', 'qstory-main-timeline-track-label', 'audio-2-label'); a2tl.textContent = 'A2 - Audio iz klipa';
@@ -745,6 +812,7 @@ window.QNC = window.QNC || {};
     panel.dataset.qncComponentMounted = '1';
     panel.dataset.hostPluginId = options?.pluginId || panel.dataset.hostPluginId || 'qstory';
     bind(panel);
+    setExpandedAudio(panel, panel.dataset.expandedAudio || '');
     return panel;
   }
 
@@ -780,14 +848,19 @@ window.QNC = window.QNC || {};
     if (!panel) return;
     if (panel.dataset.qncComponentMounted !== '1') mount(panel, options);
     const playhead = panel.querySelector('[data-qnc-slot="playhead"]');
-    const lane =
-      panel.querySelector('[data-qnc-slot="video-block"]') ||
-      panel.querySelector('[data-qnc-slot="track-stack"]');
-    if (!playhead || !lane) return;
+    const progress = panel.querySelector('[data-qnc-slot="progress"]');
+    const tc = panel.querySelector('[data-qnc-slot="segment-timecode"]');
+    if (!playhead) return;
     const ratio = clamp01(data?.playhead_ratio ?? data?.ratio ?? data?.playheadRatio ?? 0);
-    const x = ratio * Math.max(0, lane.clientWidth);
-    playhead.style.left = '0px';
-    playhead.style.transform = 'translate3d(' + x.toFixed(2) + 'px,0,0)';
+    const left = (ratio * 100).toFixed(4) + '%';
+    playhead.style.left = left;
+    playhead.style.transform = 'translate3d(0,0,0)';
+    if (progress) progress.style.width = left;
+    if (tc) {
+      tc.textContent = data?.playhead_tc || data?.playheadTc || tc.textContent || '00:00:00:00';
+      tc.style.left = left;
+      tc.classList.toggle('is-near-end', ratio >= 0.82);
+    }
     panel.classList.toggle('has-playhead', data?.show_playhead !== false);
   }
 

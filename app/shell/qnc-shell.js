@@ -175,6 +175,25 @@ window.QNC = window.QNC || {};
       return next ? next.tab_id : "";
     },
 
+    /** Sljedeći tab strogo iz next_step_id projektnog workflowa u SQLite bazi. */
+    workflowNextTab(workspace, fromTab) {
+      const steps = Array.isArray(workspace?.steps) ? workspace.steps : [];
+      const currentTab = resolveWorkspaceTabId(
+        fromTab || (QNC.getActiveTab ? QNC.getActiveTab() : "")
+      );
+      const activeStepId = String(workspace?.active_step_id || "").trim();
+      const currentStep =
+        steps.find((item) => resolveWorkspaceTabId(item?.tab_id) === currentTab) ||
+        steps.find((item) => String(item?.step_id || "").trim() === activeStepId);
+      const nextStepId = String(currentStep?.next_step_id || "").trim();
+      if (!nextStepId) return "";
+      const nextStep = steps.find(
+        (item) => String(item?.step_id || "").trim() === nextStepId
+      );
+      const nextTab = registeredTabId(nextStep?.tab_id);
+      return nextTab && footerHasTab(nextTab) ? nextTab : "";
+    },
+
     /** Prvi workflow tab iz SQLite workspace (ne ovisi o trenutnom footer DOM-u). */
     workflowEntryTab(workspace) {
       for (const raw of dbWorkflowTabIds(workspace)) {

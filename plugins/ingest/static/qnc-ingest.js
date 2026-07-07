@@ -200,7 +200,16 @@ window.QNC = window.QNC || {};
     try {
       await writeAndReload(ctx, 'ingest.import', { clip_ids: ids });
       ctx.setStatus('Uvoz pokrenut u pozadini (' + ids.length + ' klipova).', 'ok');
-      QNC.switchTab?.('pool');
+      if (typeof QNC.advanceWorkflow !== 'function') {
+        throw new Error('Shell workflow navigator nije dostupan.');
+      }
+      const advanced = await QNC.advanceWorkflow('ingest');
+      if (!advanced) {
+        ctx.setStatus(
+          'Uvoz je pokrenut. Projektni template nema sljedeći workflow korak.',
+          'ok'
+        );
+      }
     } catch (e) {
       ctx.setStatus('Uvoz: ' + e.message, 'err');
     } finally {
@@ -300,8 +309,7 @@ window.QNC = window.QNC || {};
 
     async onShow(ctx) {
       if (!QNC.shell?.footerHasTab?.('ingest')) {
-        ctx.setStatus('Prvo otvori projekt na Project tabu.', 'err');
-        QNC.switchTab?.('project');
+        ctx.setStatus('Ingest nije uključen u workflow aktivnog projekta.', 'err');
         return;
       }
       try {

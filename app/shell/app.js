@@ -1,5 +1,9 @@
 /* QNC v2 bootstrap — shell + tab stranice (učitaj / zatvori, bez stalnog držanja u memoriji). */
 (function () {
+  let watchedProjectId = '';
+  let watchedIngestRevision = null;
+  let projectRevisionPollBusy = false;
+
   function trackAsset(session, id) {
     if (session && id && !session.assetIds.includes(id)) session.assetIds.push(id);
   }
@@ -490,6 +494,7 @@
     QNC._workflowBootInstalled = true;
     QNC.openProjectWorkflow = openWorkflowAfterProject;
     QNC.applyWorkspaceFooterOnly = applyWorkspaceFooterOnly;
+    QNC.advanceWorkflow = advanceWorkflow;
     QNC.bus.on('project:opened', (payload) => {
       Promise.resolve(openWorkflowAfterProject(payload)).catch((e) => {
         QNC.setBox?.('Workflow: ' + (e.message || e), 'err');
@@ -497,10 +502,31 @@
     });
   }
 
+  async function advanceWorkflow(fromTab) {
+    const projectId = QNC.getProjectId?.() || '';
+    if (!projectId) throw new Error('Nema aktivnog projekta.');
+    const d = await QNC.api(
+      'GET',
+      '/api/projects/' + encodeURIComponent(projectId) + '/workspace'
+    );
+    const workspace = d.workspace || {};
+    QNC.shell?.applyWorkspace?.(workspace);
+    const next = QNC.shell?.workflowNextTab?.(
+      workspace,
+      fromTab || QNC.getActiveTab?.()
+    ) || '';
+    if (!next) return false;
+    if (QNC.pluginLoader?.ensure) await QNC.pluginLoader.ensure(next);
+    await QNC.switchTab?.(next);
+    return true;
+  }
+
   async function openWorkflowAfterProject(payload) {
     const projectId = payload?.projectId || QNC.getProjectId?.() || '';
     if (!projectId) return;
     QNC.setActiveProjectId?.(projectId);
+    watchedProjectId = projectId;
+    watchedIngestRevision = null;
     const [d] = await Promise.all([
       QNC.api('GET', '/api/projects/' + encodeURIComponent(projectId) + '/workspace'),
       refreshShellCatalog(),
@@ -513,6 +539,46 @@
       await QNC.switchTab?.(entry);
     }
     QNC.bus?.emit('project:changed', { projectId });
+  }
+
+  async function pollProjectDataRevision() {
+    if (projectRevisionPollBusy) return;
+    const projectId = String(QNC.getProjectId?.() || '').trim();
+    if (!projectId) {
+      watchedProjectId = '';
+      watchedIngestRevision = null;
+      return;
+    }
+    projectRevisionPollBusy = true;
+    try {
+      const data = await QNC.api(
+        'GET',
+        '/api/projects/' + encodeURIComponent(projectId) + '/data-revision'
+      );
+      const ingest = data?.revision?.ingest || {};
+      const revision = Number(ingest.revision) || 0;
+      const pendingCount = Number(ingest.pending_count) || 0;
+      if (watchedProjectId !== projectId || watchedIngestRevision === null) {
+        watchedProjectId = projectId;
+        watchedIngestRevision = revision;
+        return;
+      }
+      if (revision !== watchedIngestRevision) {
+        watchedIngestRevision = revision;
+        if (pendingCount === 0) {
+          QNC.bus?.emit('project:data-changed', {
+            projectId,
+            scope: 'ingest',
+            reason: 'ingest-complete',
+            revision,
+          });
+        }
+      }
+    } catch (_) {
+      // Privremeno nedostupan host ne smije pokretati rerender formi.
+    } finally {
+      projectRevisionPollBusy = false;
+    }
   }
 
   async function applyWorkspaceFooterOnly(projectId) {
@@ -577,11 +643,13 @@
     QNC.bindTabs();
     await QNC.refreshHealth();
     await QNC.refreshClient();
+    await pollProjectDataRevision();
     if (QNC.pluginLoader?.ensure) {
       await QNC.pluginLoader.ensure('project');
     }
     await QNC.switchTab?.('project');
     setInterval(QNC.refreshHealth, 5000);
+    setInterval(pollProjectDataRevision, 1500);
     QNC.setBox('QNC v2 spreman.', 'ok');
   }
 

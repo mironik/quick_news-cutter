@@ -1,6 +1,10 @@
 use axum::{
     extract::{Query, State},
-    http::StatusCode,
+    http::{
+        header::{CONTENT_DISPOSITION, CONTENT_TYPE},
+        HeaderMap, HeaderValue, StatusCode,
+    },
+    response::IntoResponse,
     routing::{get, post},
     Json, Router,
 };
@@ -14,6 +18,7 @@ use super::db::{
     select_part, select_shot, set_part_mark_in, set_part_mark_out, update_cover, update_marker,
     update_part,
 };
+use super::export_xml::export_qstory_xml;
 
 #[derive(serde::Deserialize)]
 struct ProjectQuery {
@@ -74,6 +79,7 @@ struct PartMarkBody {
     #[serde(default)]
     part_id: String,
     local_sec: Option<f64>,
+    source_sec: Option<f64>,
 }
 
 #[derive(serde::Deserialize)]
@@ -188,6 +194,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/qstory/cover/delete", post(api_cover_delete))
         .route("/api/qstory/cover/select", post(api_cover_select))
         .route("/api/qstory/commit", post(api_commit))
+        .route("/api/qstory/export/xml", get(api_export_xml))
+        .merge(crate::editor_assets::router("/api/qstory"))
 }
 
 async fn api_state(
@@ -261,8 +269,14 @@ async fn api_part_mark_in(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let pid = resolve_project_id(&app, &body.project_id)?;
     let local_sec = body.local_sec.unwrap_or(0.0);
-    let state = set_part_mark_in(&app.project.paths, &pid, &body.part_id, local_sec)
-        .map_err(map_bad_request)?;
+    let state = set_part_mark_in(
+        &app.project.paths,
+        &pid,
+        &body.part_id,
+        local_sec,
+        body.source_sec,
+    )
+    .map_err(map_bad_request)?;
     Ok(Json(state))
 }
 
@@ -272,8 +286,14 @@ async fn api_part_mark_out(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let pid = resolve_project_id(&app, &body.project_id)?;
     let local_sec = body.local_sec.unwrap_or(0.0);
-    let state = set_part_mark_out(&app.project.paths, &pid, &body.part_id, local_sec)
-        .map_err(map_bad_request)?;
+    let state = set_part_mark_out(
+        &app.project.paths,
+        &pid,
+        &body.part_id,
+        local_sec,
+        body.source_sec,
+    )
+    .map_err(map_bad_request)?;
     Ok(Json(state))
 }
 
@@ -422,6 +442,30 @@ async fn api_commit(
     Ok(Json(state))
 }
 
+async fn api_export_xml(
+    State(app): State<AppState>,
+    Query(q): Query<ProjectQuery>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let pid = resolve_project_id(&app, &q.project_id)?;
+    let export = export_qstory_xml(&app.project.paths, &pid).map_err(map_bad_request)?;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("application/xml; charset=utf-8"),
+    );
+    let disposition = format!("attachment; filename=\"{}\"", export.filename);
+    headers.insert(
+        CONTENT_DISPOSITION,
+        HeaderValue::from_str(&disposition).map_err(|error| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("XML filename: {error}"),
+            )
+        })?,
+    );
+    Ok((headers, export.xml))
+}
+
 fn resolve_project_id(app: &AppState, project_id: &str) -> Result<String, (StatusCode, String)> {
     if !project_id.trim().is_empty() {
         return Ok(project_id.trim().to_string());
@@ -438,6 +482,11 @@ fn map_bad_request(e: String) -> (StatusCode, String) {
         || e.contains("invalid")
         || e.contains("required")
         || e.contains("already exists")
+        || e.contains("nema segmenata")
+        || e.contains("nema izvorni klip")
+        || e.contains("nije pronađen")
+        || e.contains("nije dostupna")
+        || e.contains("Neispravan IN/OUT")
     {
         (StatusCode::BAD_REQUEST, e)
     } else {

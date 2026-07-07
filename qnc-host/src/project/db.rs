@@ -426,6 +426,11 @@ fn init_project_schema(conn: &Connection) -> rusqlite::Result<()> {
             entry_step_id TEXT,
             updated_at TEXT
         );
+        CREATE TABLE IF NOT EXISTS project_data_revisions (
+            scope TEXT PRIMARY KEY,
+            revision INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
         CREATE TABLE IF NOT EXISTS project_settings_kv (
             project_id TEXT NOT NULL,
             setting_key TEXT NOT NULL,
@@ -448,6 +453,56 @@ fn init_project_schema(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     migrate_project_db_kv(conn)?;
     Ok(())
+}
+
+pub fn bump_project_data_revision(conn: &Connection, scope: &str) -> rusqlite::Result<i64> {
+    let scope = scope.trim();
+    let now = now_str();
+    conn.execute(
+        "INSERT INTO project_data_revisions (scope, revision, updated_at)
+         VALUES (?1, 1, ?2)
+         ON CONFLICT(scope) DO UPDATE SET
+            revision = revision + 1,
+            updated_at = excluded.updated_at",
+        params![scope, now],
+    )?;
+    conn.query_row(
+        "SELECT revision FROM project_data_revisions WHERE scope = ?1",
+        params![scope],
+        |row| row.get(0),
+    )
+}
+
+pub fn project_data_revision_snapshot(
+    paths: &ProjectPaths,
+    project_id: &str,
+) -> rusqlite::Result<Value> {
+    let conn = open_project(paths, project_id)?;
+    let row: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT revision, updated_at
+             FROM project_data_revisions WHERE scope = 'ingest'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .ok();
+    let pending_imports: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM ingest_assets
+             WHERE import_status IN ('queued', 'processing')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    let (revision, updated_at) = row.unwrap_or((0, String::new()));
+    Ok(json!({
+        "project_id": project_id,
+        "ingest": {
+            "revision": revision,
+            "pending_count": pending_imports,
+            "updated_at": updated_at,
+        }
+    }))
 }
 
 fn migrate_from_projects_json(

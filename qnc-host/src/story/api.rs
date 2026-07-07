@@ -188,6 +188,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/story/cover/delete", post(api_cover_delete))
         .route("/api/story/cover/select", post(api_cover_select))
         .route("/api/story/commit", post(api_commit))
+        .merge(crate::editor_assets::router("/api/story"))
 }
 
 async fn api_state(

@@ -2,17 +2,12 @@
  * QStory — kvazi video render: privremena virtualna playlista za glatki play.
  *
  * Virtual timeline = spoj segment timelinea (samo prikaz/kompozit).
- * Ovaj modul iz SQLite snapshota (GET /state) jednom sastavi frozen kartice
- * cijelog virtual timelinea i u pozadini pred-učita medije — bez pisanja u bazu,
- * bez diranja qstory play logike.
+ * Ovaj modul iz već učitanog snapshota jednom sastavi frozen kartice
+ * cijelog virtual timelinea. Ne radi mrežne zahtjeve i ne sudjeluje u pohrani.
  */
 window.QNC = window.QNC || {};
 
 (function (QNC) {
-  const PLUGIN_ID = 'qstory';
-  const MAX_PREFETCH_LINKS = 16;
-  const PRELOAD_POOL_SIZE = 2;
-  const PRELOAD_TIMEOUT_MS = 4000;
   const MAX_VIDEO_CHUNK_SEC = 10;
 
   const session = {
@@ -27,17 +22,19 @@ window.QNC = window.QNC || {};
 
   let latestSnapshot = null;
   let latestProjectId = '';
-  let pool = [];
-  let prefetchLinks = [];
-  let boundPanel = null;
-  let stopTimer = null;
 
-  function mediaUrl(clipId, projectId) {
+  function virtualStreamUrl(clipId, projectId, inFrame, outFrame, fps) {
     return (
-      '/api/media-pool/media?clip_id=' +
+      '/api/qstory/virtual-stream?clip_id=' +
       encodeURIComponent(clipId || '') +
       '&project_id=' +
-      encodeURIComponent(projectId || '')
+      encodeURIComponent(projectId || '') +
+      '&in_frame=' +
+      encodeURIComponent(Math.max(0, Number(inFrame) || 0)) +
+      '&out_frame=' +
+      encodeURIComponent(Math.max(1, Number(outFrame) || 1)) +
+      '&fps=' +
+      encodeURIComponent(Math.max(1, Number(fps) || 25))
     );
   }
 
@@ -72,13 +69,26 @@ window.QNC = window.QNC || {};
         const localStart = Math.max(0, cStart - partStart);
         const localEnd = Math.min(span, cEnd - partStart);
         if (localEnd <= localStart + 0.001) return null;
+        const shotId = String(cover.virtual_shot_id || '');
+        const shot = (db.virtual_shots || []).find(
+          (item) => String(item.shot_id || item.id || '') === shotId
+        );
+        const fps = coverFps(db, cover);
+        const inFrame = Number.isFinite(Number(shot?.in_frame))
+          ? Number(shot.in_frame)
+          : Math.round((Number(cover.in_seconds) || 0) * fps);
+        const outFrame = Number.isFinite(Number(shot?.out_frame))
+          ? Number(shot.out_frame)
+          : Math.max(inFrame + 1, Math.round((Number(cover.out_seconds) || 0) * fps));
         return {
           cover_id: String(cover.cover_id || ''),
           clip_id: String(cover.clip_id || ''),
           local_start: localStart,
           local_end: localEnd,
           in_seconds: Math.max(0, Number(cover.in_seconds) || 0),
-          fps: coverFps(db, cover),
+          in_frame: inFrame,
+          out_frame: outFrame,
+          fps,
         };
       })
       .filter(Boolean)
@@ -144,16 +154,29 @@ window.QNC = window.QNC || {};
             main: mainClip
               ? {
                   clip_id: mainClip,
-                  url: mediaUrl(mainClip, pid),
-                  source_in: partInSec(part),
+                  url: virtualStreamUrl(
+                    mainClip,
+                    pid,
+                    Number(part.in_frame) || Math.round(partInSec(part) * (Number(part.fps) || 25)),
+                    Number(part.out_frame) ||
+                      Math.round((partInSec(part) + span) * (Number(part.fps) || 25)),
+                    Number(part.fps) || 25
+                  ),
+                  source_in: 0,
                   role: isOff ? 'a1' : 'video',
                 }
               : null,
             cover: cover?.clip_id
               ? {
                   clip_id: cover.clip_id,
-                  url: mediaUrl(cover.clip_id, pid),
-                  source_in: cover.in_seconds,
+                  url: virtualStreamUrl(
+                    cover.clip_id,
+                    pid,
+                    cover.in_frame,
+                    cover.out_frame,
+                    cover.fps
+                  ),
+                  source_in: 0,
                   fps: cover.fps,
                   role: 'cover',
                 }
@@ -212,88 +235,6 @@ window.QNC = window.QNC || {};
     return JSON.stringify(compact);
   }
 
-  function clearPrefetchLinks() {
-    prefetchLinks.forEach((link) => link.remove());
-    prefetchLinks = [];
-  }
-
-  function ensurePool() {
-    while (pool.length < PRELOAD_POOL_SIZE) {
-      const video = document.createElement('video');
-      video.preload = 'auto';
-      video.muted = true;
-      video.playsInline = true;
-      video.setAttribute('playsinline', '');
-      video.hidden = true;
-      video.dataset.qncVirtualPreload = '1';
-      document.body.appendChild(video);
-      pool.push(video);
-    }
-  }
-
-  function disposePool() {
-    pool.forEach((video) => {
-      video.pause();
-      video.removeAttribute('src');
-      try {
-        video.load();
-      } catch (_) {}
-      video.remove();
-    });
-    pool = [];
-  }
-
-  function prefetchViaLink(url) {
-    if (prefetchLinks.length >= MAX_PREFETCH_LINKS) return;
-    const link = document.createElement('link');
-    link.rel = 'prefetch';
-    link.as = 'video';
-    link.href = url;
-    document.head.appendChild(link);
-    prefetchLinks.push(link);
-  }
-
-  function preloadOnElement(video, url) {
-    return new Promise((resolve) => {
-      let done = false;
-      const finish = (ok) => {
-        if (done) return;
-        done = true;
-        video.removeEventListener('loadeddata', onReady);
-        video.removeEventListener('canplay', onReady);
-        video.removeEventListener('error', onError);
-        clearTimeout(timer);
-        resolve(ok);
-      };
-      const onReady = () => finish(true);
-      const onError = () => finish(false);
-      const timer = setTimeout(() => finish(video.readyState >= 1), PRELOAD_TIMEOUT_MS);
-      video.addEventListener('loadeddata', onReady, { once: true });
-      video.addEventListener('canplay', onReady, { once: true });
-      video.addEventListener('error', onError, { once: true });
-      try {
-        video.src = url;
-        video.load();
-      } catch (_) {
-        finish(false);
-      }
-    });
-  }
-
-  async function warmUrls(urlEntries, token) {
-    ensurePool();
-    urlEntries.forEach((entry) => prefetchViaLink(entry.url));
-
-    let index = 0;
-    async function worker(video) {
-      while (index < urlEntries.length && token === session.token) {
-        const entry = urlEntries[index++];
-        await preloadOnElement(video, entry.url);
-      }
-    }
-    await Promise.all(pool.map((video) => worker(video)));
-  }
-
   function release() {
     session.token += 1;
     session.active = false;
@@ -302,12 +243,6 @@ window.QNC = window.QNC || {};
     session.duration = 0;
     session.projectId = '';
     session.snapshotKey = '';
-    clearPrefetchLinks();
-    disposePool();
-    if (stopTimer) {
-      clearTimeout(stopTimer);
-      stopTimer = null;
-    }
   }
 
   function rememberSnapshot(db, projectId) {
@@ -332,7 +267,7 @@ window.QNC = window.QNC || {};
         duration: session.duration,
       };
     }
-    const token = (session.token += 1);
+    session.token += 1;
     const playlist = buildRenderPlaylist(db, pid);
     session.active = true;
     session.cards = playlist.cards;
@@ -352,85 +287,11 @@ window.QNC = window.QNC || {};
       'ok'
     );
 
-    void warmUrls(playlist.urls, token);
     return playlist;
   }
 
   function setSnapshot(db, projectId) {
     return !!rememberSnapshot(db, projectId);
-  }
-
-  function activeProjectId() {
-    return String(QNC.getActiveProject?.()?.project_id || QNC.getActiveProject?.()?.id || '').trim();
-  }
-
-  function qstoryPanel() {
-    return document.getElementById('panel-qstoryboard');
-  }
-
-  function isQStoryVideo(el) {
-    return (
-      el &&
-      (el.matches?.('[data-qnc-ref="overlay-player"]') || el.matches?.('[data-qnc-ref="cover-player"]'))
-    );
-  }
-
-  function scheduleReleaseIfIdle() {
-    if (stopTimer) clearTimeout(stopTimer);
-    stopTimer = setTimeout(() => {
-      const panel = qstoryPanel();
-      if (!panel || panel.hidden) {
-        release();
-        return;
-      }
-      const main = panel.querySelector('[data-qnc-ref="overlay-player"]');
-      const cover = panel.querySelector('[data-qnc-ref="cover-player"]');
-      const mainPaused = !main || main.paused;
-      const coverPaused = !cover || cover.hidden || cover.paused;
-      if (mainPaused && coverPaused) release();
-    }, 1500);
-  }
-
-  async function onPlayCapture(ev) {
-    if (!isQStoryVideo(ev.target)) return;
-    const projectId = activeProjectId();
-    if (!projectId) return;
-    if (!latestSnapshot || latestProjectId !== projectId) return;
-    try {
-      await prepareFromSnapshot(latestSnapshot, projectId);
-    } catch (e) {
-      QNC.log?.('[QStory virtual playlist] ' + (e?.message || e), 'warn');
-    }
-  }
-
-  function onPauseCapture(ev) {
-    if (!isQStoryVideo(ev.target)) return;
-    scheduleReleaseIfIdle();
-  }
-
-  function bindPanel(panel) {
-    if (!panel || panel === boundPanel) return;
-    unbindPanel();
-    boundPanel = panel;
-    panel.addEventListener('play', onPlayCapture, true);
-    panel.addEventListener('pause', onPauseCapture, true);
-    panel.addEventListener('emptied', onPauseCapture, true);
-  }
-
-  function unbindPanel() {
-    if (!boundPanel) return;
-    boundPanel.removeEventListener('play', onPlayCapture, true);
-    boundPanel.removeEventListener('pause', onPauseCapture, true);
-    boundPanel.removeEventListener('emptied', onPauseCapture, true);
-    boundPanel = null;
-  }
-
-  function watchPanel() {
-    bindPanel(qstoryPanel());
-    const observer = new MutationObserver(() => {
-      bindPanel(qstoryPanel());
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
   }
 
   QNC.qstoryVirtualRender = {
@@ -449,11 +310,5 @@ window.QNC = window.QNC || {};
     }),
   };
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', watchPanel, { once: true });
-  } else {
-    watchPanel();
-  }
-
-  QNC.log?.('[QStory virtual playlist] kvazi render modul učitan', 'ok');
+  QNC.log?.('[QStory virtual playlist] frozen playlist modul učitan', 'ok');
 })(window.QNC);

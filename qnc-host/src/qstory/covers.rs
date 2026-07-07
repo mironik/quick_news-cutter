@@ -176,18 +176,33 @@ fn cover_matches_slot(cover: &QStoryCoverRow, start: f64, end: f64, sig: &str) -
         && (cover.timeline_end_sec - end).abs() < TIMELINE_EPS
 }
 
-/// Drop covers whose timeline interval no longer matches any materialized slot.
+/// Keep covers attached to the same logical M–M slot while its marker boundaries move.
 pub fn normalize_covers_for_slots(
     conn: &Connection,
-    new_slots: &[(f64, f64, String)],
+    new_slots: &[(i64, f64, f64, String)],
 ) -> rusqlite::Result<()> {
     ensure_cover_schema(conn)?;
     let covers = list_covers(conn)?;
     for cover in covers {
-        let keep = new_slots
+        let matching_slot = new_slots
             .iter()
-            .any(|(start, end, sig)| cover_matches_slot(&cover, *start, *end, sig));
-        if !keep {
+            .find(|(_, start, end, sig)| cover_matches_slot(&cover, *start, *end, sig));
+        if let Some((slot_index, start, end, sig)) = matching_slot {
+            conn.execute(
+                "UPDATE qstory_covers
+                 SET timeline_start_sec = ?1, timeline_end_sec = ?2,
+                     slot_signature = ?3, slot_index = ?4, updated_at = ?5
+                 WHERE cover_id = ?6",
+                params![
+                    start,
+                    end,
+                    sig,
+                    slot_index,
+                    crate::project::db::now_str(),
+                    cover.cover_id
+                ],
+            )?;
+        } else {
             conn.execute(
                 "DELETE FROM qstory_covers WHERE cover_id = ?1",
                 params![cover.cover_id],

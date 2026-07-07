@@ -8,11 +8,21 @@
     "/plugins/qstory/static/qstory-part-math.js",
     "/plugins/qstory/static/qstory-playlist.js",
     "/plugins/qstory/static/qstory-playhead.js",
-    "/plugins/qstory/static/qstory-virtual-render.js"
+    "/plugins/qstory/static/qstory-state-store.js",
+    "/plugins/qstory/static/qstory-virtual-render.js",
+    "/plugins/qstory/static/qstory-view-models.js",
+    "/plugins/qstory/static/qstory-commands.js",
+    "/plugins/qstory/static/qstory-render.js",
+    "/plugins/qstory/static/qstory-source-mode.js",
+    "/plugins/qstory/static/qstory-playback.js",
+    "/plugins/qstory/static/qstory-timeline-nav.js",
+    "/plugins/qstory/static/qstory-transport.js",
+    "/plugins/qstory/static/qstory-shortcuts.js",
+    "/plugins/qstory/static/qstory-lifecycle.js"
   ],
   "entry_js": "/plugins/qstory/static/qnc-qstory.js",
   "entry_css": "/plugins/qstory/static/qnc-qstory.css",
-  "asset_version": 110,
+  "asset_version": 144,
   "panel_id": "panel-qstoryboard",
   "api_namespace": "/api/qstory",
   "storage": "qstory",
@@ -26,6 +36,7 @@
     "qstory-toolbar",
     "qstory-preview-overlay",
     "qstory-virtual-shots",
+    "qstory-source-editor",
     "qstory-wrap-timeline",
     "qstory-main-timeline"
   ],
@@ -42,7 +53,7 @@
     "invalidates_on": ["project:changed"]
   },
   "consumes": {
-    "shell_events": ["project:changed", "keyboard-shortcuts:changed"]
+    "shell_events": ["project:changed", "project:data-changed", "keyboard-shortcuts:changed"]
   },
   "backend": {
     "implementation": "rust",

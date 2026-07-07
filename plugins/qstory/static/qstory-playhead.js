@@ -71,7 +71,7 @@ window.QNC = window.QNC || {};
         return {
           show_playhead: true,
           playhead_ratio: Math.max(0, Math.min(1, ratio)),
-          playhead_tc: PM.segmentLocalTc(localSec, win.part, formatTc),
+          playhead_tc: PM.secondsToTc(global, 25, formatTc),
         };
       },
 

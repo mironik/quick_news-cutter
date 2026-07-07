@@ -46,10 +46,13 @@ window.QNC = window.QNC || {};
       return QNC.filmstrip.thumbUrl(clipId, seek, {
         projectId: opts?.project_id || opts?.projectId || '',
         thumbRev: opts?.thumb_rev || opts?.thumbRev || 0,
+        apiBase: opts?.api_base || opts?.apiBase || '',
       });
     }
+    const apiBase = String(opts?.api_base || opts?.apiBase || '').trim();
+    if (!apiBase) return '';
     return (
-      '/api/media-pool/thumbnail?clip_id=' +
+      apiBase.replace(/\/$/, '') + '?clip_id=' +
       encodeURIComponent(clipId) +
       '&seek=' +
       Number(seek || 0).toFixed(3) +

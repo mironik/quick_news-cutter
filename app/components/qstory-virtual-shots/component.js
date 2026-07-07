@@ -25,7 +25,7 @@ window.QNC = window.QNC || {};
     const id = shotId(shot);
     if (!id) return '';
     return (
-      '/api/media-pool/virtual-shot/' +
+      '/api/qstory/virtual-shot/' +
       encodeURIComponent(id) +
       '/thumb?project_id=' +
       encodeURIComponent(projectId || '') +
@@ -35,7 +35,7 @@ window.QNC = window.QNC || {};
 
   function clipThumbUrl(clipId, projectId) {
     return (
-      '/api/media-pool/thumbnail?project_id=' +
+      '/api/qstory/thumbnail?project_id=' +
       encodeURIComponent(projectId || '') +
       '&clip_id=' +
       encodeURIComponent(clipId || '') +
@@ -86,6 +86,12 @@ window.QNC = window.QNC || {};
         const mode = tab.dataset.sourceTab === 'all' ? 'all' : 'virtual';
         setSourceMode(panel, mode);
         panel._qstoryOptions?.onModeChange?.(mode);
+      };
+    });
+    panel.querySelectorAll('[data-qstory-transport]').forEach((button) => {
+      button.onclick = () => {
+        const action = String(button.dataset.qstoryTransport || '');
+        panel._qstoryOptions?.onTransportAction?.(action);
       };
     });
     setSourceMode(panel, 'all');
@@ -185,6 +191,22 @@ window.QNC = window.QNC || {};
     mount(panel, options);
     panel._qstoryOptions = options || panel._qstoryOptions || {};
     setSourceMode(panel, data?.source_mode === 'all' ? 'all' : 'virtual');
+    const playButton = panel.querySelector('[data-qstory-transport="play"]');
+    const playing = data?.source_mode === 'all' ? !!data?.source_playing : !!data?.playing && !data?.paused;
+    if (playButton) {
+      playButton.textContent = playing ? '||' : '>';
+      playButton.classList.toggle('is-playing', playing);
+      playButton.setAttribute('aria-pressed', playing ? 'true' : 'false');
+    }
+    const quickCoverButton = panel.querySelector('[data-qstory-transport="quick-cover"]');
+    const quickCoverMode = !!data?.quick_cover_mode;
+    if (quickCoverButton) {
+      quickCoverButton.classList.toggle('is-active', quickCoverMode);
+      quickCoverButton.setAttribute('aria-pressed', quickCoverMode ? 'true' : 'false');
+      quickCoverButton.title = quickCoverMode
+        ? 'Quick B uključen — odaberi virtualni kadar i pritisni B'
+        : 'Quick B isključen — pokrivanje koristi postojeći shortcut';
+    }
     renderVirtualShots(panel, data, panel._qstoryOptions);
     renderAllClips(panel, data, panel._qstoryOptions);
   }

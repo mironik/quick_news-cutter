@@ -841,6 +841,7 @@ pub fn set_part_mark_in(
     project_id: &str,
     part_id: &str,
     local_sec: f64,
+    source_sec: Option<f64>,
 ) -> Result<Value, String> {
     let pid = project_id.trim();
     let part_id = part_id.trim();
@@ -851,13 +852,17 @@ pub fn set_part_mark_in(
     let part = get_part_row(&conn, part_id)?;
     let current_in = part.in_seconds.unwrap_or(0.0);
     let current_out = part.out_seconds.unwrap_or(current_in + 3.0);
-    let span = (current_out - current_in).max(0.0);
-    let local = if span > TIMELINE_EPS {
-        local_sec.max(0.0).min(span)
+    let new_in = if let Some(source) = source_sec {
+        source.max(0.0)
     } else {
-        0.0
+        let span = (current_out - current_in).max(0.0);
+        let local = if span > TIMELINE_EPS {
+            local_sec.max(0.0).min(span)
+        } else {
+            0.0
+        };
+        current_in + local
     };
-    let new_in = current_in + local;
     apply_part_source_trim(&conn, part_id, new_in, current_out)?;
     finalize_qstory_mutation(&conn).map_err(|e| e.to_string())?;
     load_snapshot(paths, &conn, pid).map_err(|e| e.to_string())
@@ -868,6 +873,7 @@ pub fn set_part_mark_out(
     project_id: &str,
     part_id: &str,
     local_sec: f64,
+    source_sec: Option<f64>,
 ) -> Result<Value, String> {
     let pid = project_id.trim();
     let part_id = part_id.trim();
@@ -878,13 +884,17 @@ pub fn set_part_mark_out(
     let part = get_part_row(&conn, part_id)?;
     let current_in = part.in_seconds.unwrap_or(0.0);
     let current_out = part.out_seconds.unwrap_or(current_in + 3.0);
-    let span = (current_out - current_in).max(0.0);
-    let local = if span > TIMELINE_EPS {
-        local_sec.max(0.0).min(span)
+    let new_out = if let Some(source) = source_sec {
+        source.max(0.0)
     } else {
-        0.0
+        let span = (current_out - current_in).max(0.0);
+        let local = if span > TIMELINE_EPS {
+            local_sec.max(0.0).min(span)
+        } else {
+            0.0
+        };
+        current_in + local
     };
-    let new_out = current_in + local;
     apply_part_source_trim(&conn, part_id, current_in, new_out)?;
     finalize_qstory_mutation(&conn).map_err(|e| e.to_string())?;
     load_snapshot(paths, &conn, pid).map_err(|e| e.to_string())
@@ -1289,15 +1299,46 @@ mod tests {
             part.get("duration_color_key").and_then(|v| v.as_str()),
             Some("under_3")
         );
+        let automatic_markers = with_part.get("markers").and_then(Value::as_array).unwrap();
+        assert!(automatic_markers.iter().any(|marker| {
+            marker.get("marker_role").and_then(Value::as_str) == Some("auto_start")
+                && marker.get("timeline_sec").and_then(Value::as_f64) == Some(0.0)
+        }));
+        assert!(automatic_markers.iter().any(|marker| {
+            marker.get("marker_role").and_then(Value::as_str) == Some("auto_end")
+                && marker.get("timeline_sec").and_then(Value::as_f64) == Some(2.0)
+        }));
+        let nudged_in = set_part_mark_in(&paths, project_id, &part_id, 0.0, Some(1.04)).unwrap();
+        let nudged_part = nudged_in
+            .get("parts")
+            .and_then(Value::as_array)
+            .and_then(|parts| parts.first())
+            .unwrap();
+        assert_eq!(
+            nudged_part.get("in_frame").and_then(Value::as_i64),
+            Some(26)
+        );
+        let nudged_out = set_part_mark_out(&paths, project_id, &part_id, 0.0, Some(2.96)).unwrap();
+        let nudged_part = nudged_out
+            .get("parts")
+            .and_then(Value::as_array)
+            .and_then(|parts| parts.first())
+            .unwrap();
+        assert_eq!(
+            nudged_part.get("out_frame").and_then(Value::as_i64),
+            Some(74)
+        );
+        set_part_mark_in(&paths, project_id, &part_id, 0.0, Some(1.0)).unwrap();
+        set_part_mark_out(&paths, project_id, &part_id, 0.0, Some(3.0)).unwrap();
         let with_marker =
-            create_marker(&paths, project_id, None, Some(&part_id), None, Some(2.0)).unwrap();
+            create_marker(&paths, project_id, None, Some(&part_id), None, Some(1.6)).unwrap();
         let marker_id = with_marker
             .get("markers")
             .and_then(|v| v.as_array())
             .and_then(|markers| {
                 markers
                     .iter()
-                    .find(|marker| marker.get("timeline_sec").and_then(Value::as_f64) == Some(2.0))
+                    .find(|marker| marker.get("timeline_sec").and_then(Value::as_f64) == Some(1.6))
             })
             .and_then(|marker| marker.get("marker_id"))
             .and_then(Value::as_str)
@@ -1357,7 +1398,7 @@ mod tests {
             .unwrap();
         delete_marker(&paths, project_id, second_marker_id).unwrap();
         let restored_marker =
-            update_marker(&paths, project_id, &marker_id, 2.0, Some("Prijelaz")).unwrap();
+            update_marker(&paths, project_id, &marker_id, 1.6, Some("Prijelaz")).unwrap();
         let slot_id = restored_marker
             .get("marker_slots")
             .and_then(|v| v.as_array())
@@ -1373,6 +1414,11 @@ mod tests {
             .and_then(|v| v.as_array())
             .and_then(|covers| covers.first())
             .unwrap();
+        let cover_id = cover
+            .get("cover_id")
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_string();
         assert_eq!(
             cover.get("virtual_shot_id").and_then(|v| v.as_str()),
             Some("shot_a")
@@ -1382,25 +1428,157 @@ mod tests {
             Some("clip_a")
         );
         assert_eq!(cover.get("in_seconds").and_then(|v| v.as_f64()), Some(1.0));
-        assert_eq!(cover.get("out_seconds").and_then(|v| v.as_f64()), Some(3.0));
+        assert_eq!(cover.get("out_seconds").and_then(|v| v.as_f64()), Some(2.6));
         assert_eq!(
             cover.get("in_tc").and_then(|v| v.as_str()),
             Some("00:00:01:00")
         );
         assert_eq!(
             cover.get("out_tc").and_then(|v| v.as_str()),
-            Some("00:00:03:00")
+            Some("00:00:02:15")
         );
         assert!(update_cover(
             &paths,
             project_id,
-            cover.get("cover_id").and_then(|v| v.as_str()).unwrap(),
+            &cover_id,
             None,
             None,
             None,
             Some("missing_shot")
         )
         .is_err());
+
+        let moved_boundary =
+            update_marker(&paths, project_id, &marker_id, 1.56, Some("Prijelaz")).unwrap();
+        let adapted_cover = moved_boundary
+            .get("covers")
+            .and_then(Value::as_array)
+            .and_then(|covers| {
+                covers.iter().find(|cover| {
+                    cover.get("cover_id").and_then(Value::as_str) == Some(cover_id.as_str())
+                })
+            })
+            .unwrap();
+        assert_eq!(
+            adapted_cover
+                .get("timeline_start_sec")
+                .and_then(Value::as_f64),
+            Some(0.0)
+        );
+        assert_eq!(
+            adapted_cover
+                .get("timeline_end_sec")
+                .and_then(Value::as_f64),
+            Some(1.56)
+        );
+        assert_eq!(
+            moved_boundary
+                .get("selected_cover_id")
+                .and_then(Value::as_str),
+            Some(cover_id.as_str())
+        );
+        assert_eq!(
+            moved_boundary
+                .get("marker_slots")
+                .and_then(Value::as_array)
+                .and_then(|slots| slots.first())
+                .and_then(|slot| slot.get("slot_id"))
+                .and_then(Value::as_str),
+            Some(slot_id.as_str())
+        );
+        let restored_boundary =
+            update_marker(&paths, project_id, &marker_id, 1.6, Some("Prijelaz")).unwrap();
+        assert_eq!(
+            restored_boundary
+                .get("covers")
+                .and_then(Value::as_array)
+                .and_then(|covers| {
+                    covers.iter().find(|cover| {
+                        cover.get("cover_id").and_then(Value::as_str) == Some(cover_id.as_str())
+                    })
+                })
+                .and_then(|cover| cover.get("timeline_end_sec"))
+                .and_then(Value::as_f64),
+            Some(1.6)
+        );
+
+        let conn = open_project(&paths, project_id).unwrap();
+        conn.execute(
+            "INSERT INTO virtual_shots
+                (shot_id, clip_id, source, quality, duration_seconds, in_seconds, out_seconds,
+                 fps, in_frame, out_frame, duration_frames, duration_label, duration_color_key,
+                 in_tc, out_tc, description, category_key, created_at)
+             VALUES ('shot_b', 'clip_a', 'manual', 'ok', 2.0, 4.0, 6.0,
+                     25.0, 100, 150, 50, '2:00', 'under_3',
+                     '00:00:04:00', '00:00:06:00', 'Drugi kadar', 'manual_cut', 'epoch_2')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        select_shot(&paths, project_id, "shot_b").unwrap();
+        let two_parts = create_part(&paths, project_id, "tonovi", None).unwrap();
+        let second_part = two_parts
+            .get("parts")
+            .and_then(Value::as_array)
+            .and_then(|parts| {
+                parts.iter().find(|part| {
+                    part.get("virtual_shot_id").and_then(Value::as_str) == Some("shot_b")
+                })
+            })
+            .unwrap();
+        let second_part_id = second_part
+            .get("part_id")
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_string();
+        assert_ne!(part_id, second_part_id);
+        assert_eq!(
+            second_part.get("clip_id").and_then(Value::as_str),
+            Some("clip_a")
+        );
+        assert_eq!(
+            second_part.get("in_seconds").and_then(Value::as_f64),
+            Some(4.0)
+        );
+        assert_eq!(
+            second_part.get("out_seconds").and_then(Value::as_f64),
+            Some(6.0)
+        );
+
+        let corrected_first =
+            set_part_mark_in(&paths, project_id, &part_id, 0.0, Some(1.2)).unwrap();
+        let unchanged_second = corrected_first
+            .get("parts")
+            .and_then(Value::as_array)
+            .and_then(|parts| {
+                parts.iter().find(|part| {
+                    part.get("part_id").and_then(Value::as_str) == Some(second_part_id.as_str())
+                })
+            })
+            .unwrap();
+        assert_eq!(
+            unchanged_second.get("in_seconds").and_then(Value::as_f64),
+            Some(4.0)
+        );
+        assert_eq!(
+            unchanged_second.get("out_seconds").and_then(Value::as_f64),
+            Some(6.0)
+        );
+        let shots = corrected_first
+            .get("virtual_shots")
+            .and_then(Value::as_array)
+            .unwrap();
+        let shot_a = shots
+            .iter()
+            .find(|shot| shot.get("shot_id").and_then(Value::as_str) == Some("shot_a"))
+            .unwrap();
+        let shot_b = shots
+            .iter()
+            .find(|shot| shot.get("shot_id").and_then(Value::as_str) == Some("shot_b"))
+            .unwrap();
+        assert_eq!(shot_a.get("in_seconds").and_then(Value::as_f64), Some(1.0));
+        assert_eq!(shot_b.get("in_seconds").and_then(Value::as_f64), Some(4.0));
 
         let committed = commit_qstory(&paths, project_id).unwrap();
         assert!(committed

@@ -10,6 +10,7 @@ pub const TIMELINE_EPS: f64 = 0.001;
 #[derive(Clone)]
 pub struct QStoryMarkerRow {
     pub marker_id: String,
+    pub marker_role: String,
     pub timeline_sec: f64,
     pub tc: String,
     pub label: String,
@@ -33,14 +34,15 @@ pub struct QStoryMarkerSlotRow {
     pub updated_at: String,
 }
 
-pub fn slot_signature(start_sec: f64, end_sec: f64) -> String {
-    format!("start:{start_sec:.3}|end:{end_sec:.3}")
+fn marker_pair_signature(start_marker_id: &str, end_marker_id: &str) -> String {
+    format!("markers:{start_marker_id}|{end_marker_id}")
 }
 
 pub fn ensure_marker_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS qstory_markers (
             marker_id TEXT PRIMARY KEY,
+            marker_role TEXT NOT NULL DEFAULT 'manual',
             timeline_sec REAL NOT NULL DEFAULT 0,
             tc TEXT NOT NULL DEFAULT '',
             label TEXT NOT NULL DEFAULT '',
@@ -66,6 +68,10 @@ pub fn ensure_marker_schema(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     let _ = conn.execute(
         "ALTER TABLE qstory_state ADD COLUMN selected_slot_id TEXT NOT NULL DEFAULT ''",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE qstory_markers ADD COLUMN marker_role TEXT NOT NULL DEFAULT 'manual'",
         [],
     );
     Ok(())
@@ -95,7 +101,7 @@ pub fn timeline_duration_from_parts(parts: &[QStoryPartRow]) -> f64 {
 fn list_markers(conn: &Connection) -> rusqlite::Result<Vec<QStoryMarkerRow>> {
     ensure_marker_schema(conn)?;
     let mut stmt = conn.prepare(
-        "SELECT marker_id, timeline_sec, tc, label, sort_index,
+        "SELECT marker_id, marker_role, timeline_sec, tc, label, sort_index,
                 COALESCE(origin_part_id, ''), origin_local_sec, created_at, updated_at
          FROM qstory_markers
          ORDER BY timeline_sec ASC, marker_id ASC",
@@ -103,14 +109,15 @@ fn list_markers(conn: &Connection) -> rusqlite::Result<Vec<QStoryMarkerRow>> {
     let rows = stmt.query_map([], |r| {
         Ok(QStoryMarkerRow {
             marker_id: r.get(0)?,
-            timeline_sec: r.get(1)?,
-            tc: r.get(2)?,
-            label: r.get(3)?,
-            sort_index: r.get(4)?,
-            origin_part_id: r.get(5)?,
-            origin_local_sec: r.get(6)?,
-            created_at: r.get(7)?,
-            updated_at: r.get(8)?,
+            marker_role: r.get(1)?,
+            timeline_sec: r.get(2)?,
+            tc: r.get(3)?,
+            label: r.get(4)?,
+            sort_index: r.get(5)?,
+            origin_part_id: r.get(6)?,
+            origin_local_sec: r.get(7)?,
+            created_at: r.get(8)?,
+            updated_at: r.get(9)?,
         })
     })?;
     rows.collect()
@@ -144,6 +151,8 @@ pub fn marker_json(row: &QStoryMarkerRow, _parts: &[QStoryPartRow]) -> Value {
     let tc = seconds_to_timecode(row.timeline_sec, 25.0);
     json!({
         "marker_id": row.marker_id,
+        "marker_role": row.marker_role,
+        "locked": row.marker_role == "auto_start" || row.marker_role == "auto_end",
         "timeline_sec": row.timeline_sec,
         "tc": tc,
         "label": row.label,
@@ -233,9 +242,9 @@ fn set_selected_slot_id(conn: &Connection, slot_id: &str) -> rusqlite::Result<()
     Ok(())
 }
 
-/// Ensures exactly one automatic start marker (M at timeline 0) for the whole qstory.
-/// Must never create markers at other segment starts — only here via `recompute_marker_slots`.
-fn ensure_start_marker(conn: &Connection) -> rusqlite::Result<()> {
+/// Ensures automatic M boundaries at timeline start and at the end of the last segment.
+/// Segment boundaries inside the timeline remain manual markers.
+fn ensure_boundary_markers(conn: &Connection) -> rusqlite::Result<()> {
     let parts = list_parts(conn)?;
     let duration = timeline_duration_from_parts(&parts);
     if duration <= TIMELINE_EPS {
@@ -252,26 +261,90 @@ fn ensure_start_marker(conn: &Connection) -> rusqlite::Result<()> {
         .first()
         .map(|part| part.part_id.as_str())
         .unwrap_or("");
-    if let Some(marker) = markers.iter().find(|m| m.timeline_sec < TIMELINE_EPS) {
+    if let Some(marker) = markers
+        .iter()
+        .find(|marker| marker.marker_role == "auto_start")
+        .or_else(|| {
+            markers
+                .iter()
+                .find(|marker| marker.timeline_sec < TIMELINE_EPS)
+        })
+    {
         let start_tc = seconds_to_timecode(0.0, 25.0);
         conn.execute(
             "UPDATE qstory_markers
-             SET origin_part_id = ?1, origin_local_sec = 0, tc = ?2, label = ?3
-             WHERE marker_id = ?4",
-            params![first_part_id, start_tc, start_tc, marker.marker_id],
+             SET marker_role = 'auto_start', timeline_sec = 0,
+                 origin_part_id = ?1, origin_local_sec = 0, tc = ?2, label = ?3,
+                 updated_at = ?4
+             WHERE marker_id = ?5",
+            params![
+                first_part_id,
+                start_tc,
+                start_tc,
+                crate::project::db::now_str(),
+                marker.marker_id
+            ],
         )?;
-        return Ok(());
+    } else {
+        let now = crate::project::db::now_str();
+        let marker_id = new_marker_id();
+        let start_tc = seconds_to_timecode(0.0, 25.0);
+        conn.execute(
+            "INSERT INTO qstory_markers
+                (marker_id, marker_role, timeline_sec, tc, label, sort_index, origin_part_id,
+                 origin_local_sec, created_at, updated_at)
+             VALUES (?1, 'auto_start', 0, ?2, ?3, 0, ?4, 0, ?5, ?5)",
+            params![marker_id, start_tc, start_tc, first_part_id, now],
+        )?;
     }
+
+    let markers = list_markers(conn)?;
+    let last_part = parts.last();
+    let last_part_id = last_part.map(|part| part.part_id.as_str()).unwrap_or("");
+    let last_local_sec = last_part.map(part_span_seconds).unwrap_or(0.0);
     let now = crate::project::db::now_str();
-    let marker_id = new_marker_id();
-    let start_tc = seconds_to_timecode(0.0, 25.0);
-    conn.execute(
-        "INSERT INTO qstory_markers
-            (marker_id, timeline_sec, tc, label, sort_index, origin_part_id,
-             origin_local_sec, created_at, updated_at)
-         VALUES (?1, 0, ?2, ?3, 0, ?4, 0, ?5, ?5)",
-        params![marker_id, start_tc, start_tc, first_part_id, now],
-    )?;
+    let end_tc = seconds_to_timecode(duration, 25.0);
+    if let Some(marker) = markers
+        .iter()
+        .find(|marker| marker.marker_role == "auto_end")
+        .or_else(|| {
+            markers.iter().find(|marker| {
+                marker.marker_role != "auto_start"
+                    && (marker.timeline_sec - duration).abs() < TIMELINE_EPS
+            })
+        })
+    {
+        conn.execute(
+            "UPDATE qstory_markers
+             SET marker_role = 'auto_end', timeline_sec = ?1, tc = ?2, label = ?2,
+                 origin_part_id = ?3, origin_local_sec = ?4, updated_at = ?5
+             WHERE marker_id = ?6",
+            params![
+                duration,
+                end_tc,
+                last_part_id,
+                last_local_sec,
+                now,
+                marker.marker_id
+            ],
+        )?;
+    } else {
+        let marker_id = new_marker_id();
+        conn.execute(
+            "INSERT INTO qstory_markers
+                (marker_id, marker_role, timeline_sec, tc, label, sort_index, origin_part_id,
+                 origin_local_sec, created_at, updated_at)
+             VALUES (?1, 'auto_end', ?2, ?3, ?3, 0, ?4, ?5, ?6, ?6)",
+            params![
+                marker_id,
+                duration,
+                end_tc,
+                last_part_id,
+                last_local_sec,
+                now
+            ],
+        )?;
+    }
     Ok(())
 }
 
@@ -288,11 +361,12 @@ fn refresh_marker_sort_indices(conn: &Connection) -> rusqlite::Result<()> {
 
 pub fn recompute_marker_slots(conn: &Connection) -> rusqlite::Result<()> {
     ensure_marker_schema(conn)?;
-    ensure_start_marker(conn)?;
+    ensure_boundary_markers(conn)?;
     refresh_marker_sort_indices(conn)?;
 
     let now = crate::project::db::now_str();
     let markers = list_markers(conn)?;
+    let previous_slots = list_marker_slots(conn)?;
     let duration = timeline_duration_from_parts(&list_parts(conn)?);
 
     let mut slots: Vec<(String, i64, f64, f64, String, String, String)> = Vec::new();
@@ -304,22 +378,33 @@ pub fn recompute_marker_slots(conn: &Connection) -> rusqlite::Result<()> {
                 continue;
             }
             let end = end.min(duration.max(end));
-            let sig = slot_signature(start, end);
+            let start_marker_id = markers[i].marker_id.clone();
+            let end_marker_id = markers[i + 1].marker_id.clone();
+            let previous = previous_slots.iter().find(|slot| {
+                slot.start_marker_id == start_marker_id && slot.end_marker_id == end_marker_id
+            });
+            let slot_id = previous
+                .map(|slot| slot.slot_id.clone())
+                .unwrap_or_else(|| marker_pair_signature(&start_marker_id, &end_marker_id));
+            let sig = previous
+                .map(|slot| slot.slot_signature.clone())
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| slot_id.clone());
             slots.push((
-                sig.clone(),
+                slot_id,
                 i as i64,
                 start,
                 end,
-                markers[i].marker_id.clone(),
-                markers[i + 1].marker_id.clone(),
+                start_marker_id,
+                end_marker_id,
                 sig,
             ));
         }
     }
 
-    let new_slot_specs: Vec<(f64, f64, String)> = slots
+    let new_slot_specs: Vec<(i64, f64, f64, String)> = slots
         .iter()
-        .map(|(_, _, start, end, _, _, sig)| (*start, *end, sig.clone()))
+        .map(|(_, index, start, end, _, _, sig)| (*index, *start, *end, sig.clone()))
         .collect();
     super::covers::normalize_covers_for_slots(conn, &new_slot_specs)?;
 
@@ -380,8 +465,8 @@ pub fn create_marker(
         .to_string();
     conn.execute(
         "INSERT INTO qstory_markers
-            (marker_id, timeline_sec, tc, label, sort_index, origin_part_id, origin_local_sec, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?7)",
+            (marker_id, marker_role, timeline_sec, tc, label, sort_index, origin_part_id, origin_local_sec, created_at, updated_at)
+         VALUES (?1, 'manual', ?2, ?3, ?4, 0, ?5, ?6, ?7, ?7)",
         params![
             marker_id,
             timeline_sec,
@@ -400,6 +485,16 @@ pub fn delete_marker(conn: &Connection, marker_id: &str) -> Result<(), String> {
     let marker_id = marker_id.trim();
     if marker_id.is_empty() {
         return Err("marker_id required".into());
+    }
+    let marker_role: String = conn
+        .query_row(
+            "SELECT marker_role FROM qstory_markers WHERE marker_id = ?1",
+            params![marker_id],
+            |row| row.get(0),
+        )
+        .map_err(|_| format!("marker not found: {marker_id}"))?;
+    if marker_role == "auto_start" || marker_role == "auto_end" {
+        return Err("Automatski rubni M marker je zaključan.".into());
     }
     let n = conn
         .execute(
@@ -439,8 +534,8 @@ pub fn update_marker(
         .iter()
         .find(|marker| marker.marker_id == marker_id)
         .ok_or_else(|| format!("marker not found: {marker_id}"))?;
-    if marker.timeline_sec < TIMELINE_EPS {
-        return Err("Početni M marker je zaključan.".into());
+    if marker.marker_role == "auto_start" || marker.marker_role == "auto_end" {
+        return Err("Automatski rubni M marker je zaključan.".into());
     }
     if markers.iter().any(|other| {
         other.marker_id != marker_id && (other.timeline_sec - timeline_sec).abs() < TIMELINE_EPS
@@ -484,6 +579,9 @@ pub fn move_marker(conn: &Connection, marker_id: &str, direction: &str) -> Resul
         .iter()
         .position(|m| m.marker_id == marker_id)
         .ok_or_else(|| format!("marker not found: {marker_id}"))?;
+    if markers[idx].marker_role == "auto_start" || markers[idx].marker_role == "auto_end" {
+        return Err("Automatski rubni M marker je zaključan.".into());
+    }
     let swap_with = if dir == "up" {
         if idx == 0 {
             return Ok(());
@@ -549,6 +647,9 @@ pub fn shift_markers_after_part_removal(
     let markers = list_markers(conn)?;
     let now = crate::project::db::now_str();
     for m in markers {
+        if m.marker_role == "auto_start" || m.marker_role == "auto_end" {
+            continue;
+        }
         let t = m.timeline_sec;
         if t > part_start + TIMELINE_EPS && t < part_end - TIMELINE_EPS {
             conn.execute(

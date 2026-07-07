@@ -31,7 +31,8 @@ window.QNC = window.QNC || {};
     const pid = o.projectId || (QNC.getProjectId ? QNC.getProjectId() : '');
     const w = Number(o.width || o.thumbW || 112);
     const rev = o.thumbRev != null ? o.thumbRev : 0;
-    const base = o.apiBase || '/api/media-pool/thumbnail';
+    const base = String(o.apiBase || '').trim();
+    if (!base) return '';
     return (
       base +
       '?clip_id=' +

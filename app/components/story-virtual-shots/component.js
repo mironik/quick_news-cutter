@@ -33,7 +33,7 @@ window.QNC = window.QNC || {};
     const id = shotId(shot);
     if (!id) return '';
     return (
-      '/api/media-pool/virtual-shot/' +
+      '/api/story/virtual-shot/' +
       encodeURIComponent(id) +
       '/thumb?project_id=' +
       encodeURIComponent(projectId || '') +
@@ -73,7 +73,7 @@ window.QNC = window.QNC || {};
       try {
         const result = await QNC.api(
           'GET',
-          '/api/media-pool/waveform/status?project_id=' + encodeURIComponent(projectId) +
+          '/api/story/waveform/status?project_id=' + encodeURIComponent(projectId) +
             '&clip_id=' + encodeURIComponent(clipId)
         );
         waveform = result?.waveform || {};
@@ -205,7 +205,7 @@ window.QNC = window.QNC || {};
           '<div class="story-shot-thumb-wrap"><img class="story-shot-thumb" alt=""></div>' +
           '<div class="story-shot-meta"><span class="story-shot-clip"></span><span class="story-shot-dur"></span></div>';
         card.querySelector('img').src =
-          '/api/media-pool/thumbnail?project_id=' + encodeURIComponent(projectId) +
+          '/api/story/thumbnail?project_id=' + encodeURIComponent(projectId) +
           '&clip_id=' + encodeURIComponent(id) + '&seek=0.5';
         card.querySelector('.story-shot-clip').textContent = id;
         card.querySelector('.story-shot-dur').textContent =
@@ -223,7 +223,7 @@ window.QNC = window.QNC || {};
           editor.dataset.shotId = '';
           editor.dataset.fps = String(Number(clip.fps || 25));
           editor.dataset.activePoint = 'in';
-          player.src = '/api/media-pool/media?project_id=' + encodeURIComponent(projectId) + '&clip_id=' + encodeURIComponent(id);
+          player.src = '/api/story/media?project_id=' + encodeURIComponent(projectId) + '&clip_id=' + encodeURIComponent(id);
           inEl.max = outEl.max = String(duration);
           const initialIn = 0;
           const initialOut = duration;

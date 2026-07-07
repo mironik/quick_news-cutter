@@ -21,6 +21,13 @@
   background: #232323;
 }
 
+.qstory-source-tabs {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .qstory-source-tab {
   border: 0;
   border-bottom: 2px solid transparent;
@@ -28,6 +35,57 @@
   color: #aaa;
   background: transparent;
   cursor: pointer;
+}
+
+.qstory-transport-controls {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 1px solid #2f2f2f;
+}
+
+.qstory-transport-btn {
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid #3a3a3a;
+  border-radius: 0;
+  color: #d8d8d8;
+  background: transparent;
+  font-family: ui-monospace, monospace;
+  font-size: 0.82rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.qstory-transport-btn:hover {
+  border-color: #5a5a5a;
+  color: #fff;
+  background: #2a2a2c;
+}
+
+.qstory-transport-btn.is-playing {
+  border-color: #4ec9b0;
+  color: #4ec9b0;
+}
+
+.qstory-quick-cover-btn.is-active,
+.qstory-quick-cover-btn[aria-pressed='true'] {
+  position: relative;
+  border-color: #ffb020;
+  color: #17120a;
+  background: #ff9f0a;
+  box-shadow: inset 0 0 0 1px rgba(255, 224, 168, 0.45), 0 0 6px rgba(255, 159, 10, 0.5);
+  font-weight: 700;
+}
+
+.qstory-quick-cover-btn.is-active:hover,
+.qstory-quick-cover-btn[aria-pressed='true']:hover {
+  border-color: #ffd17a;
+  color: #17120a;
+  background: #ffb020;
 }
 
 .qstory-source-tab.is-active {

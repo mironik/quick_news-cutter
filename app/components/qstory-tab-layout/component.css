@@ -18,8 +18,9 @@
 
 #panel-qstoryboard .qstory-virtual-timeline-col {
   flex: 0 0 auto;
+  margin-top: auto;
   min-width: 0;
-  padding: 8px 10px 10px;
+  padding: 6px 8px 0;
   border-top: 1px solid #3a3a3a;
   background: #111;
 }
@@ -29,7 +30,7 @@
 }
 
 #panel-qstoryboard .qstory-virtual-timeline-col[data-source-mode='all'] {
-  padding: 8px 10px;
+  padding: 6px 8px 0;
 }
 
 #panel-qstoryboard .qstory-source-empty {
@@ -53,27 +54,34 @@
   gap: 6px;
 }
 
-#panel-qstoryboard .qstory-source-editor-header,
-#panel-qstoryboard .qstory-source-editor-footer {
+#panel-qstoryboard .qstory-source-editor-header {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-wrap: nowrap;
   color: #bcbcbc;
   font-size: 0.72rem;
 }
 
 #panel-qstoryboard .qstory-source-editor-header strong {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: 110px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #eee;
 }
 
-#panel-qstoryboard .qstory-source-editor-header button,
-#panel-qstoryboard .qstory-source-editor-footer button {
+#panel-qstoryboard .qstory-source-editor-header span,
+#panel-qstoryboard .qstory-source-editor-header button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+#panel-qstoryboard .qstory-source-editor-header button {
   border: 1px solid #4a4a4a;
   padding: 5px 9px;
   color: #ddd;
@@ -81,27 +89,18 @@
   cursor: pointer;
 }
 
-#panel-qstoryboard .qstory-source-editor-header button:hover,
-#panel-qstoryboard .qstory-source-editor-footer button:hover {
+#panel-qstoryboard .qstory-source-editor-header button:hover {
   border-color: #6a6a6a;
   background: #303030;
 }
 
-#panel-qstoryboard .qstory-source-editor-footer {
-  justify-content: flex-end;
-}
-
-#panel-qstoryboard .qstory-source-editor-footer span {
-  white-space: nowrap;
-}
-
-#panel-qstoryboard .qstory-source-editor-footer b {
+#panel-qstoryboard .qstory-source-editor-header b {
   color: #f0b400;
   font-family: ui-monospace, monospace;
   font-weight: 600;
 }
 
-#panel-qstoryboard .qstory-source-editor-footer button.is-primary {
+#panel-qstoryboard .qstory-source-editor-header button.is-primary {
   border-color: #167765;
   color: #fff;
   background: #12604f;
@@ -109,40 +108,41 @@
 
 #panel-qstoryboard .qstory-source-editor-timeline {
   min-width: 0;
-  min-height: 136px;
+  min-height: 0;
+  height: auto;
 }
 
 @media (max-width: 1050px) {
-  #panel-qstoryboard .qstory-source-editor-footer span {
+  #panel-qstoryboard .qstory-source-editor-header span {
     display: none;
   }
 }
 
 #panel-qstoryboard .qstory-workspace {
+  --qstory-left-width: 40%;
   flex: 1 1 0;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(260px, 42%) 1px minmax(280px, 1fr);
-  grid-template-rows: 1fr;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
   gap: 0;
   overflow: hidden;
   background: #1c1c1c;
 }
 
 #panel-qstoryboard .qstory-left-col {
-  grid-column: 1;
-  grid-row: 1;
+  flex: 0 0 var(--qstory-left-width);
+  width: var(--qstory-left-width);
   display: flex;
   flex-direction: column;
   min-height: 0;
-  min-width: 0;
+  min-width: 280px;
   overflow: hidden;
   background: #1a1a1a;
 }
 
 #panel-qstoryboard .qstory-timeline-col {
-  grid-column: 3;
-  grid-row: 1;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -160,18 +160,31 @@
 }
 
 #panel-qstoryboard .qstory-divider {
+  flex: 0 0 5px;
   background: #3a3a3a;
-  width: 1px;
-  grid-column: 2;
-  grid-row: 1;
+  width: 5px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+#panel-qstoryboard .qstory-divider:hover,
+#panel-qstoryboard .qstory-divider:focus-visible,
+#panel-qstoryboard .qstory-divider.is-dragging {
+  background: #4ec9b0;
+  outline: none;
+}
+
+body.qstory-split-resizing {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 #panel-qstoryboard .qnc-qstory-workspace {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
-  height: 100%;
+  height: auto;
 }
 
 #panel-qstoryboard.qnc-shell-plugin-tab.qstory-panel {

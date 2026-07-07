@@ -29,6 +29,14 @@ window.QNC = window.QNC || {};
       ev.preventDefault();
       emit(pluginId, 'qstory.preview.close', {});
     });
+    panel.addEventListener('loadedmetadata', (ev) => {
+      const video = ev.target?.closest?.('.qstory-main-player');
+      if (!video || video.dataset.qncQStoryActive !== '1') return;
+      const wrap = panel.querySelector('.qstory-play-video-wrap');
+      if (wrap && video.videoWidth > 0 && video.videoHeight > 0) {
+        wrap.style.aspectRatio = video.videoWidth + ' / ' + video.videoHeight;
+      }
+    }, true);
     return panel;
   }
 
@@ -36,9 +44,11 @@ window.QNC = window.QNC || {};
     const panel = panelRoot(root);
     if (!panel) return;
     const visible = !!data?.preview_open;
-    panel.hidden = !visible;
+    panel.hidden = false;
+    panel.classList.toggle('is-idle', !visible);
+    panel.dataset.previewOpen = visible ? '1' : '0';
     const label = panel.querySelector('[data-qnc-slot="preview-label"]');
-    if (label) label.textContent = data?.preview_label || '—';
+    if (label) label.textContent = data?.preview_label || 'Odaberi klip za pregled';
   }
 
   QNC.components.register(PANEL_ID, { mount, update });

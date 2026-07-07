@@ -14,6 +14,7 @@
     "add_marker_continue": { "label": "Dodaj marker (nastavak)" },
     "step_prev_marker_slot": { "label": "Prethodni odsječak (M–M)" },
     "step_next_marker_slot": { "label": "Sljedeći odsječak (M–M)" },
+    "quick_overwrite_cover": { "label": "Quick B pokrivanje" },
     "overwrite_cover": { "label": "Overwrite pokrivanja: video i A2" },
     "delete_part": { "label": "Obriši story segment" },
     "close_player": { "label": "Zatvori plejer" },
@@ -67,6 +68,7 @@
         "add_marker": [{ "key": "m" }, { "key": "M" }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
         "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "quick_overwrite_cover": [{ "code": "KeyB", "shift": false }],
         "overwrite_cover": [{ "code": "KeyB", "shift": true }],
         "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
         "close_player": [{ "key": "Escape" }]
@@ -140,6 +142,7 @@
         "add_marker_continue": [{ "code": "KeyM", "ctrl": true }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
         "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "quick_overwrite_cover": [{ "code": "KeyB", "shift": false }],
         "overwrite_cover": [{ "code": "BracketRight", "shift": false }],
         "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
         "close_player": [{ "key": "Escape" }]
@@ -214,6 +217,7 @@
         "add_marker": [{ "key": "m" }, { "key": "M" }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
         "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "quick_overwrite_cover": [{ "code": "KeyB", "shift": false }],
         "overwrite_cover": [{ "code": "F10", "shift": false }],
         "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
         "close_player": [{ "key": "Escape" }]
@@ -285,6 +289,7 @@
         "add_marker": [{ "key": "m" }, { "key": "M" }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
         "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "quick_overwrite_cover": [{ "code": "KeyB", "shift": false }],
         "overwrite_cover": [{ "code": "Period", "shift": false }],
         "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
         "close_player": [{ "key": "Escape" }]
@@ -358,6 +363,7 @@
         "add_marker_continue": [{ "code": "KeyM", "alt": true }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
         "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "quick_overwrite_cover": [{ "code": "KeyB", "shift": false }],
         "overwrite_cover": [{ "code": "KeyD", "shift": false }],
         "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
         "close_player": [{ "key": "Escape" }]
@@ -434,6 +440,7 @@
         "add_marker_continue": [{ "code": "Quote", "shift": true }],
         "add_off_segment": [{ "code": "KeyO", "shift": true }],
         "add_ton_segment": [{ "code": "KeyT", "shift": true }],
+        "quick_overwrite_cover": [{ "code": "KeyB", "shift": false }],
         "overwrite_cover": [{ "code": "KeyB", "shift": false }],
         "delete_part": [{ "key": "Delete" }, { "key": "Backspace" }],
         "close_player": [{ "key": "Escape" }]

@@ -140,14 +140,6 @@ window.QNC = window.QNC || {};
     return String(part?.kind || '') === 'offovi';
   }
 
-  function mediaUrl(clipId, projectId) {
-    return (
-      '/api/media-pool/media?clip_id=' +
-      encodeURIComponent(clipId || '') +
-      (projectId ? '&project_id=' + encodeURIComponent(projectId) : '')
-    );
-  }
-
   function pct(leftSec, widthSec, span) {
     const base = Math.max(0.05, Number(span) || 0.05);
     return {
@@ -250,7 +242,6 @@ window.QNC = window.QNC || {};
     partTimelineStart,
     partAtGlobalSec,
     isOffPart,
-    mediaUrl,
     pct,
     rangeHit,
     coverFps,

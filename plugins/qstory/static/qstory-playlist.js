@@ -33,6 +33,15 @@ window.QNC = window.QNC || {};
           const shotId = String(cover.virtual_shot_id || '');
           const shot = shotsById.get(shotId);
           const fps = Number(shot?.fps || 25);
+          const normalizedFps = Number.isFinite(fps) && fps > 0 ? fps : 25;
+          const inSeconds = Math.max(0, Number(cover.in_seconds) || 0);
+          const outSeconds = Math.max(inSeconds, Number(cover.out_seconds) || 0);
+          const inFrame = Number.isFinite(Number(shot?.in_frame))
+            ? Math.max(0, Number(shot.in_frame))
+            : Math.round(inSeconds * normalizedFps);
+          const outFrame = Number.isFinite(Number(shot?.out_frame))
+            ? Math.max(inFrame + 1, Number(shot.out_frame))
+            : Math.max(inFrame + 1, Math.round(outSeconds * normalizedFps));
           return {
             cover_id: String(cover.cover_id || ''),
             clip_id: String(cover.clip_id || ''),
@@ -41,8 +50,12 @@ window.QNC = window.QNC || {};
             timeline_end_sec: cEnd,
             local_start: localStart,
             local_end: localEnd,
-            in_seconds: Math.max(0, Number(cover.in_seconds) || 0),
-            fps: Number.isFinite(fps) && fps > 0 ? fps : 25,
+            in_seconds: inSeconds,
+            out_seconds: outSeconds,
+            in_frame: inFrame,
+            out_frame: outFrame,
+            source_offset: Math.max(0, partStart - cStart),
+            fps: normalizedFps,
           };
         })
         .filter(Boolean)

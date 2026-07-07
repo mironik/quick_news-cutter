@@ -11,7 +11,8 @@ use tracing::{info, warn};
 use crate::filmstrip::FilmstripWorker;
 use crate::media::{import_source_path, is_breaking_news, proxy_policy_copy};
 use crate::project::db::{
-    ensure_project_dirs, open_global, project_settings_snapshot, ProjectPaths,
+    bump_project_data_revision, ensure_project_dirs, open_global, project_settings_snapshot,
+    ProjectPaths,
 };
 use crate::project::list_project_ids;
 
@@ -164,6 +165,7 @@ impl ImportWorker {
             .map_err(|e| e.to_string())?
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())?;
+        let had_rows = !rows.is_empty();
 
         let proxy_dir = self.paths.project_dir(project_id).join("proxy");
         fs::create_dir_all(&proxy_dir).map_err(|e| e.to_string())?;
@@ -257,6 +259,9 @@ impl ImportWorker {
                         .map_err(|e| e.to_string())?;
                 }
             }
+        }
+        if had_rows {
+            bump_project_data_revision(&conn, "ingest").map_err(|e| e.to_string())?;
         }
         Ok(done)
     }

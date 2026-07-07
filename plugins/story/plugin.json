@@ -12,7 +12,7 @@
   ],
   "entry_js": "/plugins/story/static/qnc-story.js",
   "entry_css": "/plugins/story/static/qnc-story.css",
-  "asset_version": 106,
+  "asset_version": 107,
   "panel_id": "panel-storyboard",
   "api_namespace": "/api/story",
   "storage": "story",

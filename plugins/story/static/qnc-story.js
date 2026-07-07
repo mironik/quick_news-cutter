@@ -361,7 +361,12 @@ window.QNC = window.QNC || {};
       }
     } else if (token === runtime.playToken) {
       const code = player.error?.code;
-      const msg = 'Story play: medij nije učitan' + (code ? ' (error ' + code + ')' : '') + ' — provjeri Media pool.';
+      const msg =
+        'Story play: medij za klip ' +
+        String(part.clip_id || '') +
+        ' nije moguće otvoriti' +
+        (code ? ' (error ' + code + ')' : '') +
+        '.';
       console.warn('[Story] ' + msg, { url, clip_id: part.clip_id, pid, readyState: player.readyState, error: player.error });
       ctx.setStatus(msg, 'err');
     }
@@ -1451,7 +1456,7 @@ window.QNC = window.QNC || {};
     try {
       const res = await QNC.api(
         'GET',
-        '/api/media-pool/filmstrip?clip_id=' + encodeURIComponent(clipId) +
+        '/api/story/filmstrip?clip_id=' + encodeURIComponent(clipId) +
           '&project_id=' + encodeURIComponent(ctx.projectId)
       );
       const frames = Array.isArray(res?.frames) ? res.frames : [];
@@ -1477,7 +1482,7 @@ window.QNC = window.QNC || {};
     const state = await ctx.api.get('/state', { project_id: ctx.projectId });
     const poolSnapshot = await QNC.api(
       'GET',
-      '/api/media-pool/clips?project_id=' + encodeURIComponent(ctx.projectId)
+      '/api/story/clips?project_id=' + encodeURIComponent(ctx.projectId)
     );
     state.all_clips = Array.isArray(poolSnapshot?.clips) ? poolSnapshot.clips : [];
     state.filmstrip_clips = state.filmstrip_clips || {};
@@ -1561,7 +1566,7 @@ window.QNC = window.QNC || {};
       const shotId = String(draft.shot_id || '').trim();
       await QNC.api(
         'POST',
-        shotId ? '/api/media-pool/virtual-shot/update' : '/api/media-pool/virtual-shot',
+        shotId ? '/api/story/virtual-shot/update' : '/api/story/virtual-shot',
         {
           project_id: ctx.projectId,
           ...(shotId ? { shot_id: shotId } : { clip_id: draft.clip_id }),
@@ -1703,7 +1708,7 @@ window.QNC = window.QNC || {};
           ctx.setStatus('Otvaram virtual-shot editor: ' + (clip?.clip_id || ''), 'busy');
           if (!clip?.clip_id) return;
           try {
-            await QNC.api('POST', '/api/media-pool/timeline/build', {
+            await QNC.api('POST', '/api/story/timeline/build', {
               project_id: ctx.projectId,
               clip_id: clip.clip_id,
               frames: 10,

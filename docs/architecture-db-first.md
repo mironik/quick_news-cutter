@@ -173,6 +173,7 @@ New features **must not** add rows to this gap list.
 | **media_pool** | **SDK v1** — clips, workflow, virtual shots, transcripts in SQLite. Orchestrator JS: **technical handles only** (timers, `AbortController`, DOM/media refs, listener cleanup, in-flight dedup). **No local workflow:** transcript/ASR/row status, selection, marks, active shot, filmstrip status — DB/API snapshots only. |
 | **project** | **SDK v1** — index/templates/modules/ui via `ctx.store`; ephemeral runtime only (`openingId`, collab session handle) |
 | **design-tools** | **Non-production add-on** — theme/lab prefs in `app_settings` (`design.*`); not core workflow |
+| **qstory** | **SDK v1** — montaža (segmenti, markeri, coveri, odabiri) u SQLite; snapshot preko `qstory-state-store`. **Runtime only (nije u bazi):** `sourceDraft`, playhead, source editor kontekst — vidi [qstory-persistence.md](qstory-persistence.md) |
 
 ---
 

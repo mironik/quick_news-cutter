@@ -33,7 +33,7 @@ window.QNC = window.QNC || {};
 
   function mediaUrl(clipId, projectId) {
     return (
-      '/api/media-pool/media?clip_id=' +
+      '/api/story/media?clip_id=' +
       encodeURIComponent(clipId || '') +
       '&project_id=' +
       encodeURIComponent(projectId || '')

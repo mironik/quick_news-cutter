@@ -1,4 +1,341 @@
-/* QStory tab — skeleton chrome (Phase A). */
+/* QStory tab — docked newsroom workspace, derived from the standalone Tauri QStory layout. */
 .qstory-panel .qnc-qstory-placeholder {
   padding: 1rem 1.25rem;
+}
+
+#panel-qstoryboard {
+  --qstory-design-bg: #0b0f19;
+  --qstory-design-surface: #111827;
+  --qstory-design-raised: #1f2937;
+  --qstory-design-border: #374151;
+  --qstory-design-border-soft: #1f2937;
+  --qstory-design-text: #e5e7eb;
+  --qstory-design-muted: #9ca3af;
+  --qstory-design-accent: #10b981;
+  --qstory-design-blue: #3b82f6;
+  color: var(--qstory-design-text);
+  background: var(--qstory-design-bg);
+}
+
+#panel-qstoryboard .qstory-toolbar {
+  display: none !important;
+}
+
+#panel-qstoryboard .qstory-toolbar .tab-title {
+  color: #f9fafb;
+  font-size: 0.86rem;
+}
+
+#panel-qstoryboard .qstory-toolbar .qnc-ui-button {
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid var(--qstory-design-border);
+  border-radius: 0;
+  color: #d1d5db;
+  background: transparent;
+}
+
+#panel-qstoryboard .qstory-toolbar .qnc-ui-button:hover {
+  color: #f9fafb;
+  background: var(--qstory-design-raised);
+}
+
+#panel-qstoryboard .qstory-shots-count,
+#panel-qstoryboard .qstory-draft-status {
+  color: var(--qstory-design-muted);
+}
+
+#panel-qstoryboard .qstory-main {
+  margin-top: 0;
+  border-color: var(--qstory-design-border-soft);
+  background: var(--qstory-design-bg);
+}
+
+#panel-qstoryboard .qstory-workspace {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  background: var(--qstory-design-bg);
+}
+
+#panel-qstoryboard .qstory-left-col {
+  flex: 0 0 var(--qstory-left-width);
+  width: var(--qstory-left-width);
+  min-width: 300px;
+}
+
+#panel-qstoryboard .qstory-timeline-col {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+#panel-qstoryboard .qstory-left-col,
+#panel-qstoryboard .qstory-timeline-col {
+  background: var(--qstory-design-bg);
+}
+
+#panel-qstoryboard .qstory-timeline-col {
+  gap: 8px;
+  padding: 8px;
+}
+
+#panel-qstoryboard .qstory-divider {
+  flex: 0 0 5px;
+  width: 5px;
+  background: var(--qstory-design-border-soft);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+#panel-qstoryboard .qstory-divider:hover,
+#panel-qstoryboard .qstory-divider:focus-visible,
+#panel-qstoryboard .qstory-divider.is-dragging {
+  background: var(--qstory-design-accent);
+}
+
+#panel-qstoryboard .qstory-play-overlay {
+  flex: 0 0 auto;
+  display: block;
+  width: 100%;
+  padding: 0;
+  background: var(--qstory-design-bg);
+}
+
+#panel-qstoryboard .qstory-play-panel {
+  padding: 0;
+  border: 0;
+  background: #000;
+}
+
+#panel-qstoryboard .qstory-play-video-wrap {
+  width: 100%;
+  max-height: none;
+  background: #000;
+}
+
+#panel-qstoryboard .qstory-play-label {
+  display: none;
+}
+
+#panel-qstoryboard .qstory-play-close {
+  display: none !important;
+}
+
+#panel-qstoryboard .qstory-pool-head {
+  min-height: 40px;
+  display: flex;
+  align-items: stretch;
+  margin: 0;
+  padding: 0 10px;
+  border-bottom-color: var(--qstory-design-border-soft);
+  color: var(--qstory-design-muted);
+  background: var(--qstory-design-surface);
+  text-transform: none;
+}
+
+#panel-qstoryboard .qstory-source-tabs {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+}
+
+#panel-qstoryboard .qstory-source-tab {
+  padding: 8px 14px;
+  color: var(--qstory-design-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+#panel-qstoryboard .qstory-source-tab:hover {
+  color: var(--qstory-design-text);
+}
+
+#panel-qstoryboard .qstory-source-tab.is-active {
+  color: #f9fafb;
+  border-bottom-color: var(--qstory-design-accent);
+}
+
+#panel-qstoryboard .qstory-transport-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 10px;
+  border-left: 1px solid var(--qstory-design-border-soft);
+}
+
+#panel-qstoryboard .qstory-transport-btn {
+  width: 36px;
+  height: 30px;
+  border: 1px solid var(--qstory-design-border);
+  border-radius: 0;
+  color: #d1d5db;
+  background: transparent;
+  font-family: ui-monospace, monospace;
+}
+
+#panel-qstoryboard .qstory-transport-btn:hover {
+  color: #f9fafb;
+  background: var(--qstory-design-raised);
+}
+
+#panel-qstoryboard .qstory-transport-btn.is-playing {
+  border-color: var(--qstory-design-accent);
+  color: var(--qstory-design-accent);
+}
+
+#panel-qstoryboard .qstory-transport-btn.qstory-quick-cover-btn.is-active,
+#panel-qstoryboard .qstory-transport-btn.qstory-quick-cover-btn[aria-pressed='true'] {
+  border-color: #ffb020;
+  color: #17120a;
+  background: #ff9f0a;
+  box-shadow: inset 0 0 0 1px rgba(255, 224, 168, 0.45), 0 0 6px rgba(255, 159, 10, 0.5);
+  font-weight: 700;
+}
+
+#panel-qstoryboard .qstory-transport-btn.qstory-quick-cover-btn.is-active:hover,
+#panel-qstoryboard .qstory-transport-btn.qstory-quick-cover-btn[aria-pressed='true']:hover {
+  border-color: #ffd17a;
+  color: #17120a;
+  background: #ffb020;
+}
+
+#panel-qstoryboard .qstory-pool [data-qnc-slot='virtual-shot-items'],
+#panel-qstoryboard .qstory-pool [data-qnc-slot='all-clip-items'] {
+  padding: 10px;
+  gap: 10px;
+  background: var(--qstory-design-bg);
+}
+
+#panel-qstoryboard .qstory-shot-card {
+  gap: 0;
+  padding: 0;
+  border-color: var(--qstory-design-border);
+  color: var(--qstory-design-text);
+  background: var(--qstory-design-raised);
+}
+
+#panel-qstoryboard .qstory-shot-card:hover {
+  border-color: #4b5563;
+  background: #263244;
+}
+
+#panel-qstoryboard .qstory-shot-card.qstory-shot-selected {
+  border-color: #ef4444;
+  outline: 2px solid #ef4444;
+  outline-offset: -2px;
+  background: var(--qstory-design-raised);
+}
+
+#panel-qstoryboard .qstory-shot-meta {
+  min-height: 28px;
+  padding: 5px 7px;
+  background: var(--qstory-design-raised);
+}
+
+#panel-qstoryboard .qstory-shot-clip {
+  color: #f9fafb;
+}
+
+#panel-qstoryboard .qstory-shot-dur {
+  color: var(--qstory-design-muted);
+}
+
+#panel-qstoryboard .qstory-virtual-timeline-col {
+  margin-top: auto;
+  padding: 6px 8px 0;
+  border-top-color: var(--qstory-design-border-soft);
+  background: var(--qstory-design-surface);
+}
+
+#panel-qstoryboard .qstory-source-editor-timeline {
+  min-height: 0;
+  height: auto;
+}
+
+#panel-qstoryboard .qnc-qstory-workspace {
+  flex: 1 1 0;
+  height: auto;
+}
+
+#panel-qstoryboard .qstory-source-editor-workspace {
+  gap: 5px;
+}
+
+#panel-qstoryboard .qstory-source-editor-header {
+  color: var(--qstory-design-muted);
+}
+
+#panel-qstoryboard .qstory-source-editor-header strong {
+  color: #f9fafb;
+}
+
+#panel-qstoryboard .qstory-source-editor-header button {
+  min-height: 28px;
+  border-color: var(--qstory-design-border);
+  border-radius: 0;
+  color: #d1d5db;
+  background: transparent;
+}
+
+#panel-qstoryboard .qstory-source-editor-header button:hover {
+  border-color: #4b5563;
+  color: #f9fafb;
+  background: var(--qstory-design-raised);
+}
+
+#panel-qstoryboard .qstory-source-editor-header button.is-primary {
+  border-color: #059669;
+  color: #fff;
+  background: var(--qstory-design-accent);
+}
+
+#panel-qstoryboard .qstory-source-editor-header button.is-primary:hover {
+  background: #059669;
+}
+
+#panel-qstoryboard .qstory-main-timeline {
+  --qstory-main-timeline-bg: #0b0f19;
+  --qstory-main-timeline-label-bg: #1f2937;
+  --qstory-main-timeline-line: rgba(55, 65, 81, 0.72);
+  --qstory-main-timeline-line-soft: rgba(55, 65, 81, 0.48);
+  --qstory-main-timeline-filmstrip-seam: #111827;
+  --qstory-main-timeline-filmstrip-frame: #1f2937;
+  --qstory-main-timeline-filmstrip-frame-hi: #374151;
+  --qstory-main-timeline-wave-a1: rgba(16, 185, 129, 0.68);
+  --qstory-main-timeline-wave-a2: rgba(107, 114, 128, 0.72);
+  border-radius: 0;
+}
+
+#panel-qstoryboard .qstory-main-timeline:hover {
+  background: #111827;
+}
+
+#panel-qstoryboard .qstory-main-timeline-audio-track {
+  background: #111827;
+}
+
+#panel-qstoryboard .qstory-main-timeline-audio-secondary {
+  background: #0f172a;
+}
+
+#panel-qstoryboard .qnc-qswt-row {
+  border-top-color: var(--qstory-design-border-soft);
+}
+
+#panel-qstoryboard .qnc-qswt-empty,
+#panel-qstoryboard .qstory-source-empty {
+  color: var(--qstory-design-muted);
+  background: var(--qstory-design-bg);
+}
+
+@media (max-width: 980px) {
+  #panel-qstoryboard .qstory-workspace {
+    display: flex;
+  }
+
+  #panel-qstoryboard .qstory-left-col {
+    min-width: 260px;
+  }
 }
